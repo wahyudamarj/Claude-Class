@@ -1,17 +1,20 @@
 /**
  * KELAS CLAUDE · SKILLACTIV · backend booking (Google Apps Script)
  *
- * Jadwal bergulir otomatis dari aturan di CONFIG (tidak perlu isi tanggal manual):
- *   Senin & Rabu: Pemula · Selasa & Kamis: Menengah · Jumat: Lanjutan · Sabtu & Minggu: semua level
- * Peserta pilih sesi satu per satu (hari boleh beda tiap minggu) dan pilih kursi (maks 4 per sesi).
+ * Kelas semi-privat berjalan per BATCH: satu level, 4 pertemuan seminggu sekali di jam yang sama, maks 4 kursi.
+ * Kamu cukup mengisi jam mengajar mingguan (TEACHING_SLOTS). Sistem membuka batch baru otomatis setiap kali
+ * batch yang ada penuh, supaya tiap level selalu punya batch yang bisa didaftar.
+ * Ada juga sesi coba (Sesi 1 saja), sesi pengganti, pindah batch, waitlist, dan cek go/no-go H-2.
+ * Privat & custom tetap bebas memilih jam.
  *
  * Web app:
  *  GET  ?action=info                                          -> kuota early-bird, harga, aturan jadwal
- *  GET  ?action=month&ym=2026-12&package=semi&level=beginner  -> sesi + kursi terisi sebulan
+ *  GET  ?action=batches&level=beginner                        -> batch yang bisa didaftar + kursi
+ *  GET  ?action=month&ym=2026-12&package=private              -> jam kosong privat/custom sebulan
  *  POST {action:'book'}                                       -> daftar + pilih 1-4 sesi
- *  POST {action:'manage'|'add'|'drop', code, email}           -> lihat, tambah, batalkan sesi
+ *  POST {action:'manage'|'options'|'makeup'|'move'|'upgrade'|'add'|'drop'|'cancel', code, email}
  * Sheet:
- *  Booking = satu baris per pendaftar · Jadwal = satu baris per kursi per sesi · Sesi = ringkasan kursi terisi
+ *  Booking = satu baris per pendaftar · Jadwal = satu baris per kursi per sesi · Batch = daftar batch · Sesi = ringkasan kursi terisi
  */
 
 const CONFIG = {
@@ -26,22 +29,30 @@ const CONFIG = {
   SITE_URL: 'https://wahyudamarj.github.io/Claude-Class/',
   TIMEZONE: 'Asia/Jakarta',
 
-  // ===== ATURAN JADWAL =====
-  START_DATE: '2026-12-14',                   // sesi paling awal
-  // 0 = Minggu, 1 = Senin, ... 6 = Sabtu
-  LEVEL_DAYS: {
-    0: ['beginner', 'mid', 'advanced'],
-    1: ['beginner'],
-    2: ['mid'],
-    3: ['beginner'],
-    4: ['mid'],
-    5: ['advanced'],
-    6: ['beginner', 'mid', 'advanced'],
+  // ===== KELAS SEMI-PRIVAT (BATCH) =====
+  START_DATE: '2026-12-14',                   // batch paling awal
+  // Jam mengajar mingguan. Tiap batch memakai satu jam ini selama 4 minggu berturut-turut.
+  // day: 0 = Minggu, 1 = Senin, ... 6 = Sabtu. levels: level yang boleh dibuka di jam itu.
+  TEACHING_SLOTS: [
+    { day: 1, time: '09:00', levels: ['beginner'] }, { day: 1, time: '19:30', levels: ['beginner'] },
+    { day: 2, time: '09:00', levels: ['mid'] }, { day: 2, time: '19:30', levels: ['mid'] },
+    { day: 3, time: '09:00', levels: ['beginner'] }, { day: 3, time: '19:30', levels: ['beginner'] },
+    { day: 4, time: '09:00', levels: ['mid'] }, { day: 4, time: '19:30', levels: ['mid'] },
+    { day: 5, time: '09:00', levels: ['advanced'] }, { day: 5, time: '19:30', levels: ['advanced'] },
+    { day: 6, time: '09:00', levels: ['beginner', 'mid', 'advanced'] }, { day: 6, time: '13:00', levels: ['beginner', 'mid', 'advanced'] }, { day: 6, time: '15:30', levels: ['beginner', 'mid', 'advanced'] },
+    { day: 0, time: '09:00', levels: ['beginner', 'mid', 'advanced'] }, { day: 0, time: '13:00', levels: ['beginner', 'mid', 'advanced'] }, { day: 0, time: '15:30', levels: ['beginner', 'mid', 'advanced'] },
+  ],
+  OPEN_BATCHES_PER_LEVEL: 2,                  // tiap level selalu punya minimal 2 batch yang bisa didaftar (diusahakan 1 jam kerja + 1 malam/akhir pekan)
+  BATCH_LEAD_DAYS: 3,                         // batch baru paling cepat mulai 3 hari setelah dibuka
+  BATCH_SEARCH_WEEKS: 12,                     // cari jam kosong sampai 12 minggu ke depan
+  MIN_RUN: 2,                                 // batch jalan kalau minimal 2 peserta paket
+  GO_NOGO_HOURS: 48,                          // H-2 sebelum Sesi 1: cek jumlah peserta
+  TRIAL_CLOSE_HOURS: 24,                      // pendaftaran sesi coba ditutup H-1
+  SESSION_TITLES: {
+    beginner: ['Kenalan sama Claude', 'Prompt yang jelas', 'File dan riset', 'Projects dan Artifacts'],
+    mid: ['Prompt yang bisa dipakai ulang', 'Analisis data', 'Connectors', 'Skills'],
+    advanced: ['Claude Code', 'MCP, Skills, dan subagent', 'Claude API', 'Agent'],
   },
-  WEEKDAY_TIMES: ['09:00', '19:30'],
-  WEEKEND_TIMES: ['09:00', '13:00', '15:30'],
-  AFTERNOON_TIME: '15:00',                    // sesi sore hari kerja
-  AFTERNOON_MODE: 'auto',                     // 'auto' = dibuka kalau sesi pagi & malam hari itu penuh · 'always' · 'never'
   // Privat & custom: bebas pilih jam di rentang ini, tiap 30 menit, kecuali jam kelas semi-privat
   PRIVATE_FIRST_START: '07:00',
   PRIVATE_LAST_START: '20:30',
@@ -54,10 +65,10 @@ const CONFIG = {
   VERIFY_HOURS: 24,                           // kalau bukti sudah masuk tapi belum kamu tandai Valid dalam 24 jam sejak daftar, kursi dilepas
   SEATS: 4,
   SESSIONS: 4,
-  REQUIRE_ALL_SESSIONS: true,                 // peserta wajib memilih semua sesi saat daftar
-  MAX_PER_WEEK: 2,                            // maksimal sesi per minggu (Senin-Minggu) untuk satu peserta
+  REQUIRE_ALL_SESSIONS: true,                 // privat: peserta wajib memilih semua sesi saat daftar
+  MAX_PER_WEEK: 2,                            // privat: maksimal sesi per minggu (Senin-Minggu)
   EARLY_BIRD_QUOTA: 8,
-  PRICES: { semi: 250000, semiEarly: 150000, private: 500000, customMin: 750000, customMax: 1000000 },
+  PRICES: { semi: 250000, semiEarly: 150000, trial: 250000, private: 500000, customMin: 750000, customMax: 1000000 },
   MAX_BOOKINGS_PER_EMAIL_PER_DAY: 3,
   CLASS_NAME: 'Kelas Claude AI · Skillactiv',
   EVENT_PREFIX: 'Kelas Claude',               // event dengan judul ini tidak dihitung "sibuk"
@@ -67,17 +78,21 @@ const CONFIG = {
 const SHEET_BOOKING = 'Booking';
 const SHEET_SEATS = 'Jadwal';
 const SHEET_SUMMARY = 'Sesi';
+const SHEET_BATCH = 'Batch';
 const SHEET_PROOF = 'Bukti Bayar';
 const PROOF_EXTRA = ['Nama terdaftar', 'Paket', 'Total tagihan', 'Status booking', 'Status verifikasi'];
 const VERIF = { PENDING: 'Pending', VALID: 'Valid', INVALID: 'Invalid' };
 const Q_CODE = 'Kode peserta';
-const BOOKING_HEADERS = ['Kode', 'Dibuat', 'Status', 'Paket', 'Level', 'Nama', 'Email', 'WhatsApp', 'Catatan', 'Early-bird', 'Harga per sesi', 'Total', 'Batas bayar', 'Jatah sesi', 'Dikonfirmasi'];
-const SEAT_HEADERS = ['Kode', 'Mulai', 'Level', 'Kursi', 'Nama', 'Status'];
+const BOOKING_HEADERS = ['Kode', 'Dibuat', 'Status', 'Paket', 'Level', 'Nama', 'Email', 'WhatsApp', 'Catatan', 'Early-bird', 'Harga per sesi', 'Total', 'Batas bayar', 'Jatah sesi', 'Dikonfirmasi', 'Batch', 'Sudah dibayar'];
+const SEAT_HEADERS = ['Kode', 'Mulai', 'Level', 'Kursi', 'Nama', 'Status', 'Batch', 'Sesi ke', 'Tipe'];
+const BATCH_HEADERS = ['ID', 'Level', 'No', 'Judul', 'Jam', 'Sesi 1', 'Sesi 2', 'Sesi 3', 'Sesi 4', 'Kapasitas', 'Status', 'Go/no-go', 'Dibuat'];
+const BCOL = {}; BATCH_HEADERS.forEach(function (h, i) { BCOL[h] = i + 1; });
 const COL = {}; BOOKING_HEADERS.forEach(function (h, i) { COL[h] = i + 1; });
 const SCOL = {}; SEAT_HEADERS.forEach(function (h, i) { SCOL[h] = i + 1; });
-const ST = { WAIT: 'Menunggu pembayaran', VERIFY: 'Menunggu verifikasi', PAID: 'Lunas', CANCEL: 'Batal', EXPIRED: 'Kedaluwarsa', QUOTE: 'Menunggu penawaran' };
+const ST = { WAIT: 'Menunggu pembayaran', VERIFY: 'Menunggu verifikasi', PAID: 'Lunas', CANCEL: 'Batal', EXPIRED: 'Kedaluwarsa', QUOTE: 'Menunggu penawaran', WAITLIST: 'Daftar tunggu' };
 const SEAT_ON = 'Aktif', SEAT_OFF = 'Batal';
-const PKG = { semi: 'Semi-privat', private: 'Privat', custom: 'Custom' };
+const SEAT_TYPE = { PKG: 'Paket', TRIAL: 'Coba', MAKEUP: 'Pengganti', PRIVATE: 'Privat', CUSTOM: 'Custom' };
+const PKG = { semi: 'Semi-privat', trial: 'Sesi coba', private: 'Privat', custom: 'Custom' };
 const LEVEL = { beginner: 'Pemula', mid: 'Menengah', advanced: 'Lanjutan' };
 const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -89,6 +104,7 @@ function doGet(e) {
   try {
     ensureSetup_();
     if (!p.action || p.action === 'info') return json_(info_());
+    if (p.action === 'batches') return json_(batchesApi_(p.level));
     if (p.action === 'month') return json_(month_(p.ym, p.package, p.level));
     return json_({ ok: false, error: 'Aksi tidak dikenal.' });
   } catch (err) {
@@ -105,6 +121,10 @@ function doPost(e) {
     if (b.action === 'add') return json_(add_(b));
     if (b.action === 'drop') return json_(drop_(b));
     if (b.action === 'cancel') return json_(selfCancel_(b));
+    if (b.action === 'options') return json_(options_(b));
+    if (b.action === 'makeup') return json_(makeup_(b));
+    if (b.action === 'move') return json_(move_(b));
+    if (b.action === 'upgrade') return json_(upgrade_(b));
     return json_({ ok: false, error: 'Aksi tidak dikenal.' });
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err), reason: err.reason || '' });
@@ -125,10 +145,10 @@ function ensureSetup_() {
     fixFormats_(sheet_(SHEET_BOOKING)); // perbaikan: kolom Jatah sesi sempat terformat tanggal
     props.setProperty('FMT_V2', '1');
   }
-  if (SpreadsheetApp.getActive().getSheetByName(SHEET_SEATS)) return;
+  if (SpreadsheetApp.getActive().getSheetByName(SHEET_BATCH)) return;
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
-  try { if (!SpreadsheetApp.getActive().getSheetByName(SHEET_SEATS)) setup(); } finally { lock.releaseLock(); }
+  try { if (!SpreadsheetApp.getActive().getSheetByName(SHEET_BATCH)) setup(); } finally { lock.releaseLock(); }
 }
 
 /* ======================= INFO + KALENDER ======================= */
@@ -140,9 +160,9 @@ function info_() {
     earlyBird: { quota: CONFIG.EARLY_BIRD_QUOTA, used: Math.min(used, CONFIG.EARLY_BIRD_QUOTA), left: Math.max(0, CONFIG.EARLY_BIRD_QUOTA - used) },
     prices: CONFIG.PRICES,
     proof: proofBase_(),
+    sessionTitles: CONFIG.SESSION_TITLES,
     rules: {
-      start: CONFIG.START_DATE, levelDays: CONFIG.LEVEL_DAYS, weekdayTimes: CONFIG.WEEKDAY_TIMES, weekendTimes: CONFIG.WEEKEND_TIMES,
-      afternoon: CONFIG.AFTERNOON_MODE === 'never' ? '' : CONFIG.AFTERNOON_TIME, afternoonMode: CONFIG.AFTERNOON_MODE,
+      start: CONFIG.START_DATE, teaching: CONFIG.TEACHING_SLOTS, openPerLevel: CONFIG.OPEN_BATCHES_PER_LEVEL, minRun: CONFIG.MIN_RUN, trialCloseHours: CONFIG.TRIAL_CLOSE_HOURS,
       privateFirst: CONFIG.PRIVATE_FIRST_START, privateLast: CONFIG.PRIVATE_LAST_START, holdHours: CONFIG.HOLD_HOURS, verifyHours: CONFIG.VERIFY_HOURS, perWeek: CONFIG.MAX_PER_WEEK,
       seats: CONFIG.SEATS, sessions: CONFIG.SESSIONS, minutes: CONFIG.SESSION_MINUTES, leadHours: CONFIG.MIN_LEAD_HOURS, cancelHours: CONFIG.CANCEL_BEFORE_HOURS,
     },
@@ -151,6 +171,7 @@ function info_() {
 
 /** Semua sesi dalam satu bulan untuk paket + level tertentu, lengkap dengan kursi yang sudah terisi. */
 function month_(ym, pkg, level) {
+  if (pkg !== 'private' && pkg !== 'custom') throw new Error('Untuk kelas semi-privat, pilih batch.');
   checkPkgLevel_(pkg, level);
   const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
   if (!m) throw new Error('Format bulan salah.');
@@ -182,7 +203,8 @@ function minStart_() {
 
 function dowOf_(ymd) { const p = ymd.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay(); }
 
-function semiTimes_(dow) { return dow === 0 || dow === 6 ? CONFIG.WEEKEND_TIMES : CONFIG.WEEKDAY_TIMES; }
+/** Jam kelas semi-privat di hari itu. Privat & custom selalu menghindari jam ini. */
+function semiTimes_(dow) { return CONFIG.TEACHING_SLOTS.filter(function (t) { return t.day === dow; }).map(function (t) { return t.time; }); }
 function hhmm_(min) { return (min < 600 ? '0' : '') + Math.floor(min / 60) + ':' + (min % 60 < 10 ? '0' : '') + (min % 60); }
 function minutes_(t) { const p = t.split(':').map(Number); return p[0] * 60 + p[1]; }
 
@@ -202,45 +224,9 @@ function flexSlots_(ymd, st, minStart) {
   return out;
 }
 
-function daySlots_(ymd, pkg, level, st, minStart) {
-  if (pkg !== 'semi') return flexSlots_(ymd, st, minStart);
-  const dow = dowOf_(ymd);
-  if (pkg === 'semi' && (CONFIG.LEVEL_DAYS[dow] || []).indexOf(level) < 0) return [];
-  const weekend = dow === 0 || dow === 6;
-  const base = weekend ? CONFIG.WEEKEND_TIMES : CONFIG.WEEKDAY_TIMES;
-  const out = [];
-  base.forEach(function (t) { const s = slotFor_(ymd, t, pkg, level, st, minStart); if (s) out.push(s); });
-  if (!weekend && CONFIG.AFTERNOON_TIME && CONFIG.AFTERNOON_MODE !== 'never') {
-    const anyOpen = out.some(function (s) { return s.open; });
-    if (CONFIG.AFTERNOON_MODE === 'always' || !anyOpen) {
-      const s = slotFor_(ymd, CONFIG.AFTERNOON_TIME, pkg, level, st, minStart);
-      if (s) { s.extra = true; out.push(s); }
-    }
-  }
-  out.sort(function (a, b) { return a.t - b.t; });
-  out.forEach(function (s) { delete s.t; });
-  return out;
-}
+function daySlots_(ymd, pkg, level, st, minStart) { return flexSlots_(ymd, st, minStart); }
 
-function slotFor_(ymd, time, pkg, level, st, minStart) {
-  const start = Utilities.parseDate(ymd + ' ' + time, CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
-  if (start < minStart) return null;
-  const k = start.getTime();
-  const rows = st.seats[k] || [];
-  const exclusive = rows.some(function (r) { return !isSeatNo_(r.kursi); });
-  const busy = isBusy_(k, st.busy);
-  const claimed = rows.length ? keyOf_(LEVEL, rows[0].level) : '';
-  const taken = rows.filter(function (r) { return isSeatNo_(r.kursi); }).map(function (r) { return Number(r.kursi); });
-  const held = rows.filter(function (r) { return isSeatNo_(r.kursi) && st.live[r.code] && st.live[r.code].status !== ST.PAID; }).map(function (r) { return Number(r.kursi); });
-  if (pkg === 'semi') {
-    if (exclusive || (busy && !rows.length)) return null;
-    if (st.occX.some(function (o) { return o[2] !== k && o[0] < k + CONFIG.SESSION_MINUTES * 6e4 + CONFIG.BUFFER_MINUTES * 6e4 && o[1] > k - CONFIG.BUFFER_MINUTES * 6e4; })) return null; // ada sesi privat di jam berdekatan
-    if (claimed && claimed !== level) return null;
-    return { start: iso_(start), time: time, level: level, taken: taken, held: held, seats: CONFIG.SEATS, open: taken.length < CONFIG.SEATS, t: k };
-  }
-  if (busy || rows.length) return null;
-  return { start: iso_(start), time: time, level: level || '', taken: [], seats: 1, open: true, t: k };
-}
+
 
 function isSeatNo_(v) { return /^\d+$/.test(String(v)); }
 
@@ -250,7 +236,7 @@ function isBusy_(k, busy) {
   return false;
 }
 
-function loadState_(from, to) {
+function loadState_(from, to, opt) {
   const books = bookings_();
   const live = {};
   books.forEach(function (b) { if (active_(b)) live[b.code] = b; });
@@ -266,7 +252,7 @@ function loadState_(from, to) {
     occ.push(iv);
     if (seats[key].some(function (r) { return !isSeatNo_(r.kursi); })) occX.push(iv);
   });
-  return { books: books, live: live, seats: seats, occ: occ, occX: occX, busy: busy_(new Date(from.getTime() - 864e5), new Date(to.getTime() + 864e5)) };
+  return { books: books, live: live, seats: seats, occ: occ, occX: occX, busy: opt && opt.noBusy ? [] : busy_(new Date(from.getTime() - 864e5), new Date(to.getTime() + 864e5)) };
 }
 
 function busy_(from, to) {
@@ -300,6 +286,7 @@ function book_(b) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Email-nya belum valid.');
   if (wa.replace(/\D/g, '').length < 9) throw new Error('Nomor WhatsApp-nya belum lengkap.');
   if (pkg === 'custom' && note.length < 5) throw new Error('Ceritakan sedikit topik yang mau dibahas.');
+  if (pkg === 'semi' || pkg === 'trial') return bookBatch_(b, pkg, level, name, email, wa, note);
   const need = pkg === 'custom' ? 1 : CONFIG.SESSIONS;
   const picks = Array.isArray(b.sessions) ? b.sessions : [];
   if (picks.length < 1 || picks.length > need || (CONFIG.REQUIRE_ALL_SESSIONS && picks.length !== need)) throw reason_('Pilih ' + need + ' jadwal dulu (baru ' + picks.length + ').', 'need');
@@ -320,8 +307,8 @@ function book_(b) {
     if (pkg === 'custom') status = ST.QUOTE;
     else { total = per * CONFIG.SESSIONS; status = ST.WAIT; payBy = new Date(now.getTime() + CONFIG.HOLD_HOURS * 36e5); }
     const credits = pkg === 'custom' ? 1 : CONFIG.SESSIONS;
-    sheet_(SHEET_BOOKING).appendRow([code, now, status, PKG[pkg], LEVEL[level] || '', name, email, "'" + wa, note, early, per, total, payBy, credits, '']);
-    appendSeats_(code, level, name, sessions);
+    sheet_(SHEET_BOOKING).appendRow([code, now, status, PKG[pkg], LEVEL[level] || '', name, email, "'" + wa, note, early, per, total, payBy, credits, '', '', 0]);
+    appendSeats_(code, level, name, sessions.map(function (x) { return { start: x.start, kursi: x.kursi, batch: '', n: '', type: pkg === 'private' ? SEAT_TYPE.PRIVATE : SEAT_TYPE.CUSTOM }; }));
     res = { ok: true, code: code, status: status === ST.WAIT ? 'pending' : 'quote', package: pkg, level: level, earlyBird: early, perSession: per || 0, total: total || 0,
       deadline: payBy ? iso_(payBy) : '', credits: credits, sessions: sessions.map(pickOut_), proofUrl: status === ST.WAIT ? proofUrl_(code) : '' };
     mail = { code: code, name: name, email: email, wa: wa, note: note, pkg: pkg, level: level, per: per, total: total, payBy: payBy, early: early, status: status, sessions: sessions, credits: credits };
@@ -381,10 +368,358 @@ function checkWeekly_(dates) {
 
 function appendSeats_(code, level, name, sessions) {
   const sh = sheet_(SHEET_SEATS);
-  sessions.forEach(function (s) { sh.appendRow([code, s.start, LEVEL[level] || '', s.kursi, name, SEAT_ON]); });
+  sessions.forEach(function (s) { sh.appendRow([code, s.start, LEVEL[level] || '', s.kursi, name, SEAT_ON, s.batch || '', s.n || '', s.type || '']); });
 }
 
 function pickOut_(s) { return { start: iso_(s.start), seat: s.kursi }; }
+
+/* ======================= BATCH SEMI-PRIVAT ======================= */
+
+function sessionTitle_(level, n) { return (CONFIG.SESSION_TITLES[level] || [])[n - 1] || ('Sesi ' + n); }
+function partOfDay_(time) { const h = Number(String(time).slice(0, 2)); return h < 11 ? 'pagi' : h < 15 ? 'siang' : h < 18 ? 'sore' : 'malam'; }
+/** 'day' = jam kerja (Senin-Jumat sebelum 17.00), 'evening' = malam hari kerja, 'weekend' = Sabtu/Minggu. */
+function bucket_(d) {
+  const p = Utilities.formatDate(d, CONFIG.TIMEZONE, 'u|HH').split('|'), dow = Number(p[0]) % 7, h = Number(p[1]);
+  return dow === 0 || dow === 6 ? 'weekend' : h < 17 ? 'day' : 'evening';
+}
+
+function batches_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SHEET_BATCH);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, BATCH_HEADERS.length).getValues().map(function (v, i) {
+    const g = function (h) { return v[BCOL[h] - 1]; };
+    const sessions = ['Sesi 1', 'Sesi 2', 'Sesi 3', 'Sesi 4'].map(g).filter(function (x) { return x !== '' && x != null; }).map(toDate_);
+    return { row: i + 2, id: String(g('ID')).trim(), level: keyOf_(LEVEL, String(g('Level')).trim()), no: num_(g('No')), title: String(g('Judul')), slot: String(g('Jam')),
+      sessions: sessions, capacity: num_(g('Kapasitas')) || CONFIG.SEATS, status: String(g('Status') || 'Buka').trim(), gonogo: String(g('Go/no-go') || '') };
+  }).filter(function (b) { return b.id && b.level && b.sessions.length === CONFIG.SESSIONS && !b.sessions.some(isNaN); });
+}
+function batchClosed_(b) { return /^(tutup|batal)$/i.test(b.status); }
+function batchById_(id) { return batches_().filter(function (x) { return x.id === String(id); })[0]; }
+
+/** Kondisi kursi sebuah batch. Kursi paket harus kosong di keempat sesi; kursi sesi coba cukup kosong di Sesi 1. */
+function batchView_(b, st) {
+  const now = Date.now();
+  const all = []; for (let i = 1; i <= b.capacity; i++) all.push(i);
+  const sess = b.sessions.map(function (s, i) {
+    const rows = (st.seats[s.getTime()] || []).filter(function (r) { return r.batch === b.id && isSeatNo_(r.kursi); });
+    return { start: iso_(s), n: i + 1, title: sessionTitle_(b.level, i + 1), rows: rows,
+      taken: rows.map(function (r) { return Number(r.kursi); }),
+      held: rows.filter(function (r) { const bk = st.live[r.code]; return bk && bk.status !== ST.PAID; }).map(function (r) { return Number(r.kursi); }) };
+  });
+  const pkgFree = all.filter(function (n) { return sess.every(function (x) { return x.taken.indexOf(n) < 0; }); });
+  const trialFree = all.filter(function (n) { return sess[0].taken.indexOf(n) < 0; });
+  const start1 = b.sessions[0].getTime(), closed = batchClosed_(b);
+  const pk = {}; sess[0].rows.forEach(function (r) { if (r.type === SEAT_TYPE.PKG) pk[r.code] = 1; });
+  return {
+    id: b.id, title: b.title, no: b.no, level: b.level, slot: b.slot, bucket: bucket_(b.sessions[0]), seats: b.capacity,
+    sessions: sess.map(function (x) { return { start: x.start, n: x.n, title: x.title, taken: x.taken, held: x.held }; }),
+    pkgFree: pkgFree, trialFree: trialFree, packages: Object.keys(pk),
+    canPackage: !closed && start1 - now >= CONFIG.MIN_LEAD_HOURS * 36e5 && pkgFree.length > 0,
+    canTrial: !closed && start1 - now >= CONFIG.TRIAL_CLOSE_HOURS * 36e5 && trialFree.length > 0,
+    started: start1 <= now, ended: b.sessions[CONFIG.SESSIONS - 1].getTime() + CONFIG.SESSION_MINUTES * 6e4 < now, closed: closed, _sess: sess,
+  };
+}
+function batchState_() { const now = new Date(); return loadState_(new Date(now.getTime() - 7 * 864e5), new Date(now.getTime() + (CONFIG.BATCH_SEARCH_WEEKS + 6) * 7 * 864e5), { noBusy: true }); }
+
+/** Pastikan tiap level punya cukup batch yang bisa didaftar. Batch baru memakai jam mengajar kosong berikutnya. */
+function ensureOpenBatches_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  const made = [];
+  try {
+    const now = new Date();
+    const end = new Date(now.getTime() + (CONFIG.BATCH_SEARCH_WEEKS + 5) * 7 * 864e5);
+    let st = null, busy = null;
+    Object.keys(LEVEL).forEach(function (level) {
+      for (let guard = 0; guard < CONFIG.OPEN_BATCHES_PER_LEVEL + 1; guard++) {
+        st = st || batchState_();
+        const open = batches_().filter(function (b) { return b.level === level; }).map(function (b) { return batchView_(b, st); }).filter(function (v) { return v.canPackage; });
+        if (open.length >= CONFIG.OPEN_BATCHES_PER_LEVEL) break;
+        busy = busy || busy_(now, end);
+        const id = createBatch_(level, st, busy, open.map(function (v) { return v.bucket; }));
+        if (!id) break;
+        made.push(id);
+      }
+    });
+  } finally { lock.releaseLock(); }
+  return made;
+}
+
+function createBatch_(level, st, busy, haveBuckets) {
+  const dur = CONFIG.SESSION_MINUTES * 6e4, week = 7 * 864e5;
+  const all = batches_();
+  const used = [];
+  all.forEach(function (b) { if (!/^batal$/i.test(b.status)) b.sessions.forEach(function (s) { used.push([s.getTime(), s.getTime() + dur]); }); });
+  const start = Utilities.parseDate(CONFIG.START_DATE + ' 00:00', CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm').getTime();
+  const from = Math.max(Date.now() + CONFIG.BATCH_LEAD_DAYS * 864e5, start);
+  const cands = [];
+  for (let d = 0; d < CONFIG.BATCH_SEARCH_WEEKS * 7 && cands.length < 60; d++) {
+    const day = new Date(from + d * 864e5), ymd = Utilities.formatDate(day, CONFIG.TIMEZONE, 'yyyy-MM-dd'), dow = dowOf_(ymd);
+    CONFIG.TEACHING_SLOTS.forEach(function (sl) {
+      if (sl.day !== dow || sl.levels.indexOf(level) < 0) return;
+      const s1 = Utilities.parseDate(ymd + ' ' + sl.time, CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm').getTime();
+      if (s1 < from) return;
+      const dates = []; for (let k = 0; k < CONFIG.SESSIONS; k++) dates.push(s1 + k * week);
+      if (dates.every(function (t) { return !isBusy_(t, busy) && !isBusy_(t, st.occ) && !isBusy_(t, used); })) cands.push({ dates: dates, time: sl.time, dow: dow, bucket: bucket_(new Date(s1)) });
+    });
+  }
+  if (!cands.length) return null;
+  // variasi: kalau batch yang buka sudah ada yang jam kerja, cari malam/akhir pekan, dan sebaliknya
+  const hasDay = haveBuckets.indexOf('day') >= 0, hasOther = haveBuckets.some(function (x) { return x !== 'day'; });
+  let pick = cands[0];
+  if (hasDay && !hasOther) pick = cands.filter(function (c) { return c.bucket !== 'day'; })[0] || pick;
+  else if (hasOther && !hasDay) pick = cands.filter(function (c) { return c.bucket === 'day'; })[0] || pick;
+  const no = all.filter(function (b) { return b.level === level; }).reduce(function (m, b) { return Math.max(m, b.no); }, 0) + 1;
+  const id = LEVEL[level].toUpperCase() + '-B' + pad2_(no);
+  const title = LEVEL[level] + ' · Batch ' + pad2_(no) + ' · ' + HARI[pick.dow] + ' ' + partOfDay_(pick.time);
+  sheet_(SHEET_BATCH).appendRow([id, LEVEL[level], no, title, HARI[pick.dow] + ' ' + pick.time.replace(':', '.')]
+    .concat(pick.dates.map(function (t) { return new Date(t); })).concat([CONFIG.SEATS, 'Buka', '', new Date()]));
+  return id;
+}
+
+/** Daftar batch sebuah level untuk situs: yang bisa didaftar, plus yang penuh (dengan saran batch berikutnya). */
+function batchesApi_(level) {
+  if (!LEVEL[level]) throw new Error('Pilih level dulu.');
+  ensureOpenBatches_();
+  const st = batchState_();
+  const views = batches_().filter(function (b) { return b.level === level; }).map(function (b) { return batchView_(b, st); })
+    .filter(function (v) { return !v.ended && !v.closed && !v.started; })
+    .sort(function (a, b) { return new Date(a.sessions[0].start) - new Date(b.sessions[0].start); });
+  const out = views.slice(0, 6).map(function (v) {
+    const next = v.canPackage ? null : views.filter(function (x) { return x.canPackage && new Date(x.sessions[0].start) >= new Date(v.sessions[0].start); })[0] || views.filter(function (x) { return x.canPackage; })[0];
+    return { id: v.id, title: v.title, no: v.no, level: v.level, slot: v.slot, bucket: v.bucket, seats: v.seats, sessions: v.sessions,
+      seatsLeft: v.pkgFree.length, pkgFree: v.pkgFree, trialFree: v.trialFree, canPackage: v.canPackage, canTrial: v.canTrial,
+      next: next ? { id: next.id, title: next.title, start: next.sessions[0].start } : null };
+  });
+  return { ok: true, level: level, batches: out };
+}
+
+function bookBatch_(b, pkg, level, name, email, wa, note) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  let res, mail;
+  try {
+    const now = new Date(), st = batchState_();
+    const recent = st.books.filter(function (r) { return r.email === email && now - r.created < 864e5; }).length;
+    if (recent >= CONFIG.MAX_BOOKINGS_PER_EMAIL_PER_DAY) throw new Error('Pendaftaran dari email ini sudah banyak hari ini. Hubungi kami lewat WhatsApp, ya.');
+    const bt = batchById_(b.batch);
+    if (!bt || bt.level !== level) throw reason_('Batch itu tidak ditemukan. Muat ulang halamannya, ya.', 'slot');
+    const v = batchView_(bt, st), code = newCode_(st.books);
+    if (b.waitlist) {
+      if (pkg !== 'semi') throw new Error('Daftar tunggu hanya untuk paket 4 sesi.');
+      sheet_(SHEET_BOOKING).appendRow([code, now, ST.WAITLIST, PKG.semi, LEVEL[level], name, email, "'" + wa, note, false, '', '', '', CONFIG.SESSIONS, '', bt.id, 0]);
+      res = { ok: true, code: code, status: 'waitlist', package: pkg, level: level, batch: { id: bt.id, title: bt.title }, sessions: [] };
+      mail = { code: code, name: name, email: email, wa: wa, note: note, pkg: pkg, level: level, status: ST.WAITLIST, sessions: [], batchTitle: bt.title };
+    } else {
+      const seat = Number(b.seat);
+      let per, early = false, credits, ns, type;
+      if (pkg === 'semi') {
+        if (!v.canPackage) throw reason_('Batch ini sudah penuh atau sudah tutup. Pilih batch lain, ya.', 'full');
+        if (v.pkgFree.indexOf(seat) < 0) throw reason_('Kursi ' + seat + ' baru saja diambil orang. Pilih kursi lain, ya.', 'slot');
+        early = earlyUsed_(st.books) < CONFIG.EARLY_BIRD_QUOTA; per = early ? CONFIG.PRICES.semiEarly : CONFIG.PRICES.semi;
+        credits = CONFIG.SESSIONS; ns = [1, 2, 3, 4]; type = SEAT_TYPE.PKG;
+      } else {
+        if (!v.canTrial) throw reason_('Sesi coba untuk batch ini sudah ditutup. Pilih batch lain, ya.', 'full');
+        if (v.trialFree.indexOf(seat) < 0) throw reason_('Kursi ' + seat + ' baru saja diambil orang. Pilih kursi lain, ya.', 'slot');
+        per = CONFIG.PRICES.trial; credits = 1; ns = [1]; type = SEAT_TYPE.TRIAL;
+      }
+      const total = pkg === 'semi' ? per * CONFIG.SESSIONS : per;
+      const payBy = new Date(now.getTime() + CONFIG.HOLD_HOURS * 36e5);
+      sheet_(SHEET_BOOKING).appendRow([code, now, ST.WAIT, PKG[pkg], LEVEL[level], name, email, "'" + wa, note, early, per, total, payBy, credits, '', bt.id, 0]);
+      const seats = ns.map(function (n) { return { start: bt.sessions[n - 1], kursi: seat, batch: bt.id, n: n, type: type, level: LEVEL[level], levelKey: level }; });
+      appendSeats_(code, level, name, seats);
+      res = { ok: true, code: code, status: 'pending', package: pkg, level: level, batch: { id: bt.id, title: bt.title }, earlyBird: early, perSession: per, total: total,
+        deadline: iso_(payBy), credits: credits, proofUrl: proofUrl_(code),
+        sessions: seats.map(function (x) { return { start: iso_(x.start), seat: seat, n: x.n, title: sessionTitle_(level, x.n) }; }) };
+      mail = { code: code, name: name, email: email, wa: wa, note: note, pkg: pkg, level: level, per: per, total: total, payBy: payBy, early: early, status: ST.WAIT, sessions: seats, batchTitle: bt.title };
+    }
+  } finally { lock.releaseLock(); }
+  try { ensureOpenBatches_(); } catch (err) { console.error(err); }
+  try { mailBooking_(mail); } catch (err) { console.error('email gagal', err); }
+  return res;
+}
+
+/** Pilihan untuk peserta di Atur jadwal: sesi pengganti per nomor sesi, dan batch tujuan kalau mau pindah. */
+function options_(b) {
+  const r = findBooking_(b), pkg = keyOf_(PKG, r.paket), level = keyOf_(LEVEL, r.level);
+  if (!r.batch) return { ok: true, makeup: {}, move: [] };
+  const st = batchState_(), now = Date.now(), lead = CONFIG.MIN_LEAD_HOURS * 36e5;
+  const mine = mySessions_(r.code), myStarts = mine.map(function (s) { return s.start.getTime(); });
+  const views = batches_().filter(function (x) { return x.level === level && !batchClosed_(x); }).map(function (x) { return batchView_(x, st); });
+  const makeup = {};
+  mine.forEach(function (s) {
+    if (!s.n || !s.batch) return;
+    makeup[s.n] = views.filter(function (v) { return v.id !== s.batch; }).map(function (v) {
+      const x = v._sess[s.n - 1], t = new Date(x.start).getTime();
+      if (t - now < lead || myStarts.indexOf(t) >= 0 || x.taken.length >= v.seats) return null;
+      return { batch: v.id, title: v.title, start: x.start, n: s.n, free: v.seats - x.taken.length };
+    }).filter(Boolean).sort(function (a, c) { return new Date(a.start) - new Date(c.start); }).slice(0, 6);
+  });
+  const myBt = batchById_(r.batch);
+  const canMove = pkg === 'semi' && active_(r) && myBt && myBt.sessions[0].getTime() - now >= lead;
+  const move = canMove ? views.filter(function (v) { return v.id !== r.batch && v.canPackage; }).map(function (v) {
+    return { batch: v.id, title: v.title, start: v.sessions[0].start, free: v.pkgFree.length };
+  }) : [];
+  return { ok: true, makeup: makeup, move: move };
+}
+
+/** Ikut sesi bernomor sama di batch lain (sesi pengganti). Kursi lama dilepas kalau sesinya belum lewat. */
+function makeup_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  let r, added, freed = null;
+  try {
+    r = findBooking_(b);
+    if (r.status !== ST.PAID && !active_(r)) throw new Error('Pendaftaran ini sudah tidak aktif.');
+    const n = Number(b.n), level = keyOf_(LEVEL, r.level), now = Date.now();
+    const mine = mySessions_(r.code).filter(function (s) { return s.n === n && s.batch; }).pop();
+    if (!mine) throw new Error('Sesi itu tidak ada di jadwalmu.');
+    const bt = batchById_(b.batch);
+    if (!bt || bt.level !== level || bt.id === mine.batch) throw reason_('Batch tujuan tidak valid.', 'slot');
+    const st = batchState_(), v = batchView_(bt, st), x = v._sess[n - 1], t = new Date(x.start).getTime();
+    if (t - now < CONFIG.MIN_LEAD_HOURS * 36e5) throw reason_('Sesi pengganti itu sudah terlalu dekat. Pilih yang lain, ya.', 'slot');
+    const free = []; for (let i = 1; i <= v.seats; i++) if (x.taken.indexOf(i) < 0) free.push(i);
+    if (!free.length) throw reason_('Sesi itu baru saja penuh. Pilih yang lain, ya.', 'slot');
+    if (mine.start.getTime() > now) {
+      if (mine.start.getTime() - now < CONFIG.CANCEL_BEFORE_HOURS * 36e5) throw new Error('Sesimu kurang dari ' + CONFIG.CANCEL_BEFORE_HOURS + ' jam lagi. Chat kami lewat WhatsApp, ya.');
+      sheet_(SHEET_SEATS).getRange(mine.row, SCOL['Status']).setValue(SEAT_OFF);
+      if (r.status === ST.PAID) detach_(r, mine.start);
+      freed = mine.batch;
+    }
+    const seat = free.indexOf(Number(mine.kursi)) >= 0 ? Number(mine.kursi) : free[0];
+    added = { start: bt.sessions[n - 1], kursi: seat, batch: bt.id, n: n, type: SEAT_TYPE.MAKEUP, level: r.level };
+    appendSeats_(r.code, level, r.nama, [added]);
+    if (r.status === ST.PAID) attach_(r, added.start, added);
+  } finally { lock.releaseLock(); }
+  if (freed) notifyWaitlist_(freed);
+  try { sendMail_(r.email, 'Sesi pengganti tersimpan · ' + r.code, '<p>Halo ' + esc_(r.nama) + ',</p><p>Sesi penggantimu sudah tercatat:</p>' + schedHtml_([added]) + (r.status === ST.PAID ? '<p>Undangan Google Calendar-nya sudah kami kirim.</p>' : '') + footer_()); } catch (err) { console.error(err); }
+  return manageOut_(bookingAt_(r.row));
+}
+
+/** Pindah seluruh paket ke batch lain dengan level yang sama (sebelum Sesi 1 dimulai). */
+function move_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  let r, oldBatch, added;
+  try {
+    r = findBooking_(b);
+    if (keyOf_(PKG, r.paket) !== 'semi' || !active_(r)) throw new Error('Pindah batch hanya untuk paket 4 sesi yang masih aktif.');
+    const level = keyOf_(LEVEL, r.level), now = Date.now();
+    const myBt = batchById_(r.batch);
+    if (!myBt || myBt.sessions[0].getTime() - now < CONFIG.MIN_LEAD_HOURS * 36e5) throw new Error('Batch-mu sudah mulai atau terlalu dekat. Chat kami lewat WhatsApp, ya.');
+    const bt = batchById_(b.batch);
+    if (!bt || bt.level !== level || bt.id === r.batch) throw reason_('Batch tujuan tidak valid.', 'slot');
+    const v = batchView_(bt, batchState_());
+    if (!v.canPackage) throw reason_('Batch tujuan sudah penuh. Pilih yang lain, ya.', 'full');
+    const mine = mySessions_(r.code);
+    const seat = v.pkgFree.indexOf(Number((mine[0] || {}).kursi)) >= 0 ? Number(mine[0].kursi) : v.pkgFree[0];
+    mine.forEach(function (s) { sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF); if (r.status === ST.PAID) detach_(r, s.start); });
+    added = bt.sessions.map(function (s, i) { return { start: s, kursi: seat, batch: bt.id, n: i + 1, type: SEAT_TYPE.PKG, level: r.level }; });
+    appendSeats_(r.code, level, r.nama, added);
+    sheet_(SHEET_BOOKING).getRange(r.row, COL['Batch']).setValue(bt.id);
+    if (r.status === ST.PAID) added.forEach(function (s) { attach_(r, s.start, s); });
+    oldBatch = r.batch;
+  } finally { lock.releaseLock(); }
+  notifyWaitlist_(oldBatch);
+  try { ensureOpenBatches_(); } catch (err) { console.error(err); }
+  try { sendMail_(r.email, 'Pindah batch berhasil · ' + r.code, '<p>Halo ' + esc_(r.nama) + ',</p><p>Kamu sudah pindah ke batch baru. Jadwalmu sekarang:</p>' + schedHtml_(added) + footer_()); } catch (err) { console.error(err); }
+  return manageOut_(bookingAt_(r.row));
+}
+
+/** Sesi coba -> paket 4 sesi di batch yang sama. Biaya sesi coba yang sudah dibayar dihitung sebagai bagian paket. */
+function upgrade_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  let r, out;
+  try {
+    r = findBooking_(b);
+    if (keyOf_(PKG, r.paket) !== 'trial' || (r.status !== ST.PAID && !active_(r))) throw new Error('Lanjut paket hanya untuk sesi coba yang masih aktif.');
+    const level = keyOf_(LEVEL, r.level), bt = batchById_(r.batch), now = new Date();
+    if (!bt || bt.sessions[1].getTime() - now.getTime() < CONFIG.MIN_LEAD_HOURS * 36e5) throw new Error('Sesi 2 batch ini sudah terlalu dekat. Chat kami lewat WhatsApp, ya.');
+    const st = batchState_(), v = batchView_(bt, st);
+    const mine = mySessions_(r.code).filter(function (s) { return s.batch === bt.id && s.n === 1; })[0];
+    const later = v._sess.slice(1);
+    const freeLater = []; for (let i = 1; i <= v.seats; i++) if (later.every(function (x) { return x.taken.indexOf(i) < 0; })) freeLater.push(i);
+    if (!freeLater.length) throw reason_('Sesi 2-4 batch ini sudah penuh. Chat kami lewat WhatsApp, nanti kami bantu cari batch lain.', 'full');
+    const seat = mine && freeLater.indexOf(Number(mine.kursi)) >= 0 ? Number(mine.kursi) : freeLater[0];
+    const early = earlyUsed_(st.books) < CONFIG.EARLY_BIRD_QUOTA, per = early ? CONFIG.PRICES.semiEarly : CONFIG.PRICES.semi, total = per * CONFIG.SESSIONS;
+    const sh = sheet_(SHEET_BOOKING), payBy = new Date(now.getTime() + CONFIG.HOLD_HOURS * 36e5);
+    sh.getRange(r.row, COL['Paket']).setValue(PKG.semi);
+    sh.getRange(r.row, COL['Early-bird']).setValue(early);
+    sh.getRange(r.row, COL['Harga per sesi']).setValue(per);
+    sh.getRange(r.row, COL['Total']).setValue(total);
+    sh.getRange(r.row, COL['Jatah sesi']).setValue(CONFIG.SESSIONS);
+    sh.getRange(r.row, COL['Status']).setValue(ST.WAIT);
+    sh.getRange(r.row, COL['Batas bayar']).setValue(payBy);
+    sh.getRange(r.row, COL['Dikonfirmasi']).setValue('');
+    const added = [2, 3, 4].map(function (n) { return { start: bt.sessions[n - 1], kursi: seat, batch: bt.id, n: n, type: SEAT_TYPE.PKG, level: r.level }; });
+    appendSeats_(r.code, level, r.nama, added);
+    out = manageOut_(bookingAt_(r.row));
+    try {
+      sendMail_(r.email, 'Lanjut paket 4 sesi · ' + r.code, '<p>Halo ' + esc_(r.nama) + ',</p><p>Kursimu di sesi 2-4 <b>' + esc_(bt.title) + '</b> sudah kami tahan sampai <b>' + fmt_(payBy) + '</b>.</p>' +
+        '<p>Total paket ' + rp_(total) + ', sudah dibayar ' + rp_(r.paid) + ', <b>sisa ' + rp_(total - r.paid) + '</b>. Transfer ke ' + esc_(CONFIG.BANK_NAME) + ' ' + esc_(CONFIG.BANK_NUMBER) + ' a.n. ' + esc_(CONFIG.BANK_HOLDER) +
+        ', lalu isi form bukti pembayaran:<br><a href="' + proofUrl_(r.code) + '">' + proofUrl_(r.code) + '</a></p>' + schedHtml_(added) + footer_());
+    } catch (err) { console.error(err); }
+  } finally { lock.releaseLock(); }
+  try { ensureOpenBatches_(); } catch (err) { console.error(err); }
+  return out;
+}
+
+/** Lanjut paket tidak dibayar sampai batas waktu: kembali jadi sesi coba yang sudah lunas, kursi sesi 2-4 dilepas. */
+function revertUpgrade_(r) {
+  mySessions_(r.code).forEach(function (s) { if (s.n > 1) sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF); });
+  const sh = sheet_(SHEET_BOOKING);
+  sh.getRange(r.row, COL['Paket']).setValue(PKG.trial);
+  sh.getRange(r.row, COL['Early-bird']).setValue(false);
+  sh.getRange(r.row, COL['Harga per sesi']).setValue(r.paid);
+  sh.getRange(r.row, COL['Total']).setValue(r.paid);
+  sh.getRange(r.row, COL['Jatah sesi']).setValue(1);
+  sh.getRange(r.row, COL['Status']).setValue(ST.PAID);
+  sh.getRange(r.row, COL['Dikonfirmasi']).setValue(new Date());
+  if (r.batch) notifyWaitlist_(r.batch);
+}
+
+/** H-2 sebelum Sesi 1: kalau peserta paket kurang dari MIN_RUN, kirim pilihan ke peserta dan kabari kamu. */
+function goNoGo_() {
+  const now = Date.now(), st = batchState_(), sh = sheet_(SHEET_BATCH);
+  batches_().forEach(function (bt) {
+    if (batchClosed_(bt) || bt.gonogo) return;
+    const left = bt.sessions[0].getTime() - now;
+    if (left <= 0 || left > CONFIG.GO_NOGO_HOURS * 36e5) return;
+    const v = batchView_(bt, st), codes = v.packages;
+    if (codes.length >= CONFIG.MIN_RUN) { sh.getRange(bt.row, BCOL['Go/no-go']).setValue('Jalan (' + codes.length + ' peserta)'); return; }
+    if (!codes.length) return; // belum ada peserta: dicek lagi di putaran berikutnya
+    sh.getRange(bt.row, BCOL['Go/no-go']).setValue('Kurang peserta (' + codes.length + '), email terkirim');
+    codes.forEach(function (c) {
+      const r = st.live[c]; if (!r) return;
+      const extra = Math.max(0, CONFIG.PRICES.private * CONFIG.SESSIONS - r.total);
+      try {
+        sendMail_(r.email, 'Soal ' + bt.title + ': ada dua pilihan untukmu',
+          '<p>Halo ' + esc_(r.nama) + ',</p><p>Sampai H-2, <b>' + esc_(bt.title) + '</b> baru terisi ' + codes.length + ' peserta, sedangkan batch jalan minimal ' + CONFIG.MIN_RUN + ' orang. Kamu bisa pilih:</p>' +
+          '<p>1. <b>Pindah ke batch berikutnya</b> dengan level yang sama, tanpa biaya. Buka ' + manageLink_() + ', masukkan kode ' + r.code + ', lalu pilih Pindah batch.<br>' +
+          '2. <b>Naik ke privat</b> di jadwal yang sama dengan tambahan ' + rp_(extra) + '. Balas lewat WhatsApp ' + waText_() + '.</p><p>Kami tunggu kabarmu, ya.</p>' + footer_());
+      } catch (err) { console.error(err); }
+    });
+    try {
+      sendMail_(ownerEmail_(), '[Go/no-go] ' + bt.title + ' baru ' + codes.length + ' peserta',
+        '<p>Peserta sudah diberi pilihan: pindah batch atau naik ke privat.</p><p>' + codes.map(function (c) { const r = st.live[c]; return r ? esc_(r.nama) + ' · ' + c + ' · <a href="https://wa.me/' + String(r.wa).replace(/\D/g, '').replace(/^0/, '62') + '">WhatsApp</a>' : c; }).join('<br>') + '</p>');
+    } catch (err) { console.error(err); }
+  });
+}
+
+/** Ada kursi kosong lagi di sebuah batch: kabari peserta daftar tunggu batch itu. */
+function notifyWaitlist_(batchId) {
+  if (!batchId) return;
+  try {
+    const bt = batchById_(batchId); if (!bt) return;
+    const v = batchView_(bt, batchState_());
+    if (!v.canPackage) return;
+    bookings_().filter(function (r) { return r.status === ST.WAITLIST && r.batch === batchId; }).forEach(function (r) {
+      sendMail_(r.email, 'Ada kursi kosong di ' + bt.title,
+        '<p>Halo ' + esc_(r.nama) + ',</p><p>Kursi di <b>' + esc_(bt.title) + '</b> baru saja kosong (' + v.pkgFree.length + ' kursi). Siapa cepat dia dapat: daftar di ' + (CONFIG.SITE_URL ? '<a href="' + CONFIG.SITE_URL + '#daftar">' + CONFIG.SITE_URL + '</a>' : 'situs kami') + '.</p>' + footer_());
+    });
+  } catch (err) { console.error('waitlist', err); }
+}
 
 /* ======================= ATUR JADWAL (PESERTA) ======================= */
 
@@ -400,13 +735,22 @@ function mySessions_(code) {
 }
 
 function manageOut_(r) {
-  const now = Date.now(), cut = CONFIG.CANCEL_BEFORE_HOURS * 36e5;
-  const seats = mySessions_(r.code);
+  const now = Date.now(), cut = CONFIG.CANCEL_BEFORE_HOURS * 36e5, lead = CONFIG.MIN_LEAD_HOURS * 36e5;
+  const seats = mySessions_(r.code), pkg = keyOf_(PKG, r.paket), level = keyOf_(LEVEL, r.level);
+  const bt = r.batch ? batches_().filter(function (x) { return x.id === r.batch; })[0] : null;
+  const status = r.status === ST.PAID ? 'paid' : r.status === ST.WAIT && active_(r) ? 'pending' : r.status === ST.VERIFY && active_(r) ? 'verify'
+    : r.status === ST.QUOTE ? 'quote' : r.status === ST.WAITLIST ? 'waitlist' : 'closed';
+  const live = status === 'paid' || status === 'pending' || status === 'verify';
   return {
-    ok: true, code: r.code, name: r.nama, status: r.status === ST.PAID ? 'paid' : r.status === ST.WAIT && active_(r) ? 'pending' : r.status === ST.VERIFY && active_(r) ? 'verify' : r.status === ST.QUOTE ? 'quote' : 'closed',
-    proofUrl: proofUrl_(r.code),
-    package: keyOf_(PKG, r.paket), level: keyOf_(LEVEL, r.level), credits: r.credits, total: r.total || 0, deadline: r.deadline instanceof Date ? iso_(r.deadline) : '',
-    sessions: seats.map(function (s) { return { start: iso_(s.start), seat: s.kursi, canDrop: s.start.getTime() - now >= cut }; }),
+    ok: true, code: r.code, name: r.nama, status: status, proofUrl: proofUrl_(r.code),
+    package: pkg, level: level, credits: r.credits, total: r.total || 0, paid: r.paid || 0, due: Math.max(0, (r.total || 0) - (r.paid || 0)),
+    deadline: r.deadline instanceof Date ? iso_(r.deadline) : '',
+    batch: bt ? { id: bt.id, title: bt.title } : null,
+    canUpgrade: live && pkg === 'trial' && !!bt && bt.sessions[1].getTime() - now >= lead,
+    sessions: seats.map(function (s) {
+      return { start: iso_(s.start), seat: s.kursi, n: s.n || 0, title: s.batch ? sessionTitle_(level, s.n) : '', type: s.type, batch: s.batch,
+        past: s.start.getTime() < now, canDrop: (pkg === 'private' || pkg === 'custom') && s.start.getTime() - now >= cut };
+    }),
   };
 }
 
@@ -420,14 +764,15 @@ function add_(b) {
     r = findBooking_(b);
     if (!active_(r) || r.status === ST.QUOTE) throw new Error('Pendaftaran ini sudah tidak aktif. Hubungi kami lewat WhatsApp, ya.');
     const pkg = keyOf_(PKG, r.paket), level = keyOf_(LEVEL, r.level);
+    if (pkg !== 'private') throw new Error('Untuk kelas semi-privat, pakai tombol Ganti jadwal atau Pindah batch.');
     const picks = Array.isArray(b.sessions) ? b.sessions : [];
     const mine = mySessions_(r.code);
     if (!picks.length) throw new Error('Pilih minimal satu sesi.');
     if (mine.length + picks.length > r.credits) throw new Error('Jatah sesimu tinggal ' + Math.max(0, r.credits - mine.length) + '.');
     const st = stateFor_(picks);
     added = validatePicks_(picks, pkg, level, st, mine.map(function (s) { return s.start.getTime(); }));
-    appendSeats_(r.code, level, r.nama, added);
-    if (r.status === ST.PAID) added.forEach(function (s) { attach_(r, s.start, s.kursi); });
+    appendSeats_(r.code, level, r.nama, added.map(function (x) { return { start: x.start, kursi: x.kursi, type: SEAT_TYPE.PRIVATE }; }));
+    if (r.status === ST.PAID) added.forEach(function (s) { attach_(r, s.start, null); });
   } finally { lock.releaseLock(); }
   try {
     sendMail_(r.email, 'Sesi baru tersimpan · ' + r.code, '<p>Halo ' + esc_(r.nama) + ',</p><p>Sesi ini sudah masuk ke jadwalmu:</p>' + schedHtml_(added) +
@@ -445,6 +790,7 @@ function drop_(b) {
     const k = new Date(b.start).getTime();
     const s = mySessions_(r.code).filter(function (x) { return x.start.getTime() === k; })[0];
     if (!s) throw new Error('Sesi itu tidak ada di jadwalmu.');
+    if (s.batch) throw new Error('Untuk kelas semi-privat, pakai tombol Ganti jadwal.');
     if (s.start.getTime() - Date.now() < CONFIG.CANCEL_BEFORE_HOURS * 36e5) throw new Error('Sesi kurang dari ' + CONFIG.CANCEL_BEFORE_HOURS + ' jam lagi, jadi tidak bisa dibatalkan dari sini. Chat kami lewat WhatsApp, ya.');
     sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF);
     if (r.status === ST.PAID) detach_(r, s.start);
@@ -459,8 +805,8 @@ function selfCancel_(b) {
   let r;
   try {
     r = findBooking_(b);
-    if (r.status === ST.PAID) throw reason_('Pendaftaran yang sudah lunas tidak bisa dibatalkan dari sini. Chat kami lewat WhatsApp, ya.', 'paid');
-    if (!active_(r)) throw new Error('Pendaftaran ini sudah tidak aktif.');
+    if (r.status === ST.PAID || r.paid > 0) throw reason_('Pendaftaran yang sudah dibayar tidak bisa dibatalkan dari sini. Chat kami lewat WhatsApp, ya.', 'paid');
+    if (!active_(r) && r.status !== ST.WAITLIST) throw new Error('Pendaftaran ini sudah tidak aktif.');
     cancelRow_(r.row);
   } finally { lock.releaseLock(); }
   try { sendMail_(ownerEmail_(), '[Dibatalkan peserta] ' + r.code + ' · ' + r.nama, '<p>' + esc_(r.nama) + ' membatalkan pendaftaran ' + r.code + ' sebelum bayar. Kursinya sudah dilepas otomatis.</p>'); } catch (err) { console.error(err); }
@@ -522,17 +868,20 @@ function editedRows_(range, col) {
 
 function confirmRow_(row) {
   const r = bookingAt_(row);
-  if (r.confirmed) return false;
+  if (r.confirmed && r.status === ST.PAID) return false;
   const seats = mySessions_(r.code);
-  seats.forEach(function (s) { attach_(r, s.start, s.kursi); });
+  seats.forEach(function (s) { attach_(r, s.start, s); });
   const sh = sheet_(SHEET_BOOKING);
   sh.getRange(row, COL['Status']).setValue(ST.PAID);
   sh.getRange(row, COL['Dikonfirmasi']).setValue(new Date());
+  sh.getRange(row, COL['Sudah dibayar']).setValue(r.total);
   try {
-    const left = r.credits - seats.length;
+    const left = keyOf_(PKG, r.paket) === 'private' ? r.credits - seats.length : 0;
+    const bt = r.batch ? batches_().filter(function (x) { return x.id === r.batch; })[0] : null;
     sendMail_(r.email, 'Pembayaran valid, kursimu sudah resmi · ' + r.code,
-      '<p>Halo ' + esc_(r.nama) + ',</p><p>Pembayaran untuk kode <b>' + r.code + '</b> sudah kami cek dan <b>valid</b>. Kursimu sudah resmi terbooking. Undangan Google Calendar juga sudah kami kirim ke email ini.</p>' +
+      '<p>Halo ' + esc_(r.nama) + ',</p><p>Pembayaran untuk kode <b>' + r.code + '</b> sudah kami cek dan <b>valid</b>. Kursimu sudah resmi terbooking' + (bt ? ' di <b>' + esc_(bt.title) + '</b>' : '') + '. Undangan Google Calendar juga sudah kami kirim ke email ini.</p>' +
       schedMeetHtml_(seats) + (left > 0 ? '<p>Kamu masih punya ' + left + ' sesi lagi. Pilih jadwalnya kapan saja di ' + manageLink_() + ' dengan kode ' + r.code + '.</p>' : '') +
+      (keyOf_(PKG, r.paket) === 'trial' ? '<p>Suka sesi pertamanya? Kamu bisa lanjut ke sesi 2-4 di batch yang sama lewat ' + manageLink_() + '. Biaya sesi coba ini dihitung sebagai bagian paket.</p>' : '') +
       '<p>Sampai ketemu di kelas.</p>' + footer_());
   } catch (err) { console.error(err); }
   return true;
@@ -541,11 +890,14 @@ function confirmRow_(row) {
 function cancelRow_(row) {
   const r = bookingAt_(row);
   const wasPaid = r.status === ST.PAID || r.confirmed;
+  const freed = {};
   mySessions_(r.code).forEach(function (s) {
     sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF);
     if (wasPaid) detach_(r, s.start);
+    if (s.batch) freed[s.batch] = 1;
   });
   sheet_(SHEET_BOOKING).getRange(row, COL['Status']).setValue(ST.CANCEL);
+  Object.keys(freed).forEach(notifyWaitlist_);
   return true;
 }
 
@@ -553,11 +905,13 @@ function cancelRow_(row) {
 function expireHolds() {
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
+  const freed = {};
   try {
     const now = new Date();
     bookings_().forEach(function (r) {
       if ((r.status !== ST.WAIT && r.status !== ST.VERIFY) || !(r.deadline instanceof Date) || r.deadline > now) return;
-      mySessions_(r.code).forEach(function (s) { sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF); });
+      if (r.paid > 0) { revertUpgrade_(r); return; } // sesi coba yang sudah lunas tidak ikut hangus
+      mySessions_(r.code).forEach(function (s) { sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF); if (s.batch) freed[s.batch] = 1; });
       sheet_(SHEET_BOOKING).getRange(r.row, COL['Status']).setValue(ST.EXPIRED);
       try {
         sendMail_(r.email, 'Pendaftaran ' + r.code + ' kedaluwarsa',
@@ -566,42 +920,55 @@ function expireHolds() {
       } catch (err) { console.error(err); }
     });
   } finally { lock.releaseLock(); }
+  Object.keys(freed).forEach(notifyWaitlist_);
+  try { goNoGo_(); } catch (err) { console.error('go/no-go', err); }
+  try { ensureOpenBatches_(); } catch (err) { console.error('batch', err); }
 }
 
 /* ======================= SETUP ======================= */
+
+/** Tambah judul kolom baru di ujung tanpa mengganggu data lama. */
+function migrateHeaders_(sh, headers) {
+  if (sh.getLastRow() === 0) { sh.appendRow(headers); return; }
+  const head = sh.getRange(1, 1, 1, headers.length).getValues()[0];
+  headers.forEach(function (h, i) { if (head[i] === '' || head[i] == null) sh.getRange(1, i + 1).setValue(h); });
+}
 
 function setup() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone(CONFIG.TIMEZONE);
 
-  let b = sheet_(SHEET_BOOKING, true);
-  const head = b.getLastRow() ? b.getRange(1, 1, 1, BOOKING_HEADERS.length).getValues()[0].join('|') : '';
-  if (b.getLastRow() > 1 && head !== BOOKING_HEADERS.join('|')) {
-    b.setName('Booking (versi lama)'); // data dari versi lama disimpan, bukan dihapus
-    b = sheet_(SHEET_BOOKING, true);
-  }
-  if (b.getLastRow() <= 1) { b.clear(); b.appendRow(BOOKING_HEADERS); }
+  const b = sheet_(SHEET_BOOKING, true);
+  migrateHeaders_(b, BOOKING_HEADERS);
   b.setFrozenRows(1);
   b.getRange(1, 1, 1, BOOKING_HEADERS.length).setFontWeight('bold');
   b.getRange(2, COL['Status'], 2000, 1).setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireValueInList([ST.WAIT, ST.VERIFY, ST.PAID, ST.CANCEL, ST.EXPIRED, ST.QUOTE], true).build());
+    .requireValueInList([ST.WAIT, ST.VERIFY, ST.PAID, ST.CANCEL, ST.EXPIRED, ST.QUOTE, ST.WAITLIST], true).build());
   fixFormats_(b);
+  b.getRange(2, COL['Sudah dibayar'], 2000, 1).setNumberFormat('#,##0');
 
   const s = sheet_(SHEET_SEATS, true);
-  if (s.getLastRow() === 0) s.appendRow(SEAT_HEADERS);
+  migrateHeaders_(s, SEAT_HEADERS);
   s.setFrozenRows(1);
   s.getRange(1, 1, 1, SEAT_HEADERS.length).setFontWeight('bold');
   s.getRange(2, SCOL['Mulai'], 5000, 1).setNumberFormat('ddd dd/MM/yyyy HH:mm');
   s.getRange(2, SCOL['Status'], 5000, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList([SEAT_ON, SEAT_OFF], true).build());
+  s.getRange(2, SCOL['Sesi ke'], 5000, 1).setNumberFormat('0');
+
+  const bt = sheet_(SHEET_BATCH, true);
+  migrateHeaders_(bt, BATCH_HEADERS);
+  bt.setFrozenRows(1);
+  bt.getRange(1, 1, 1, BATCH_HEADERS.length).setFontWeight('bold');
+  bt.getRange(2, BCOL['Sesi 1'], 1000, 4).setNumberFormat('ddd dd/MM/yyyy HH:mm');
+  bt.getRange(2, BCOL['Dibuat'], 1000, 1).setNumberFormat('dd/MM/yyyy HH:mm');
+  bt.getRange(2, BCOL['No'], 1000, 1).setNumberFormat('0');
+  bt.getRange(2, BCOL['Status'], 1000, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['Buka', 'Tutup', 'Batal'], true).build());
 
   const sum = sheet_(SHEET_SUMMARY, true);
   sum.clear();
-  sum.getRange(1, 1).setFormula('=IFERROR(QUERY(Jadwal!A1:F, "select B, C, count(A) where F = \'Aktif\' and B is not null group by B, C order by B label B \'Sesi\', C \'Level\', count(A) \'Kursi terisi\'", 1), "Belum ada sesi terisi")');
+  sum.getRange(1, 1).setFormula('=IFERROR(QUERY(Jadwal!A1:I, "select B, G, H, C, count(A) where F = \'Aktif\' and B is not null group by B, G, H, C order by B label B \'Sesi\', G \'Batch\', H \'Sesi ke\', C \'Level\', count(A) \'Kursi terisi\'", 1), "Belum ada sesi terisi")');
   sum.getRange('A:A').setNumberFormat('ddd dd/MM/yyyy HH:mm');
   sum.setFrozenRows(1);
-
-  const old = ss.getSheetByName('Batch');
-  if (old) ss.deleteSheet(old); // versi lama memakai batch manual, sekarang jadwal bergulir otomatis
 
   setupForm_();
 
@@ -633,14 +1000,24 @@ function slotTitle_(r) {
 }
 
 /** Masukkan peserta ke event sesi itu. Event dibuat sekali per sesi; peserta berikutnya ditambahkan sebagai tamu. */
-function attach_(r, start) {
+function attach_(r, start, seat) {
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty(evKey_(start));
   if (id) {
     try { addGuest_(id, r.email); return; } catch (err) { console.warn('event hilang, dibuat ulang: ' + err); }
   }
-  const nid = createEvent_(slotTitle_(r), start, 'Sesi ' + CONFIG.SESSION_MINUTES + ' menit. Daftar kursi ada di Sheet tab Jadwal.', [r.email]);
+  const nid = createEvent_(eventTitle_(r, seat), start, 'Sesi ' + CONFIG.SESSION_MINUTES + ' menit. Daftar kursi ada di Sheet tab Jadwal.', [r.email]);
   props.setProperty(evKey_(start), nid);
+}
+
+/** Judul event: "Kelas Claude · Pemula B03 · Sesi 2/4 · Prompt yang jelas" untuk batch, atau privat/custom. */
+function eventTitle_(r, seat) {
+  if (seat && seat.batch) {
+    const bt = batches_().filter(function (x) { return x.id === seat.batch; })[0];
+    const lv = bt ? bt.level : keyOf_(LEVEL, r.level);
+    return CONFIG.EVENT_PREFIX + ' · ' + LEVEL[lv] + ' B' + pad2_(bt ? bt.no : 0) + ' · Sesi ' + seat.n + '/' + CONFIG.SESSIONS + ' · ' + sessionTitle_(lv, seat.n);
+  }
+  return slotTitle_(r);
 }
 
 function detach_(r, start) {
@@ -713,10 +1090,13 @@ function removeGuest_(id, email) {
 
 function schedHtml_(sessions) {
   if (!sessions.length) return '';
-  return '<p><b>Jadwal</b><br>' + sessions.map(function (s) {
-    return fmt_(s.start) + (isSeatNo_(s.kursi) ? ' · kursi ' + s.kursi : '');
-  }).join('<br>') + '</p>';
+  return '<p><b>Jadwal</b><br>' + sessions.map(seatLabel_).join('<br>') + '</p>';
 }
+function seatLabel_(s) {
+  const lv = s.levelKey || keyOf_(LEVEL, s.level);
+  return (s.n && s.batch ? 'Sesi ' + s.n + ' · ' + sessionTitle_(lv, s.n) + ' · ' : '') + fmt_(s.start) + (isSeatNo_(s.kursi) ? ' · kursi ' + s.kursi : '');
+}
+
 /** Jadwal + link Google Meet tiap sesi (kalau layanan Google Calendar API aktif). */
 function schedMeetHtml_(sessions) {
   if (!sessions.length) return '';
@@ -727,31 +1107,34 @@ function schedMeetHtml_(sessions) {
       const id = props.getProperty(evKey_(s.start));
       if (id && hasAdvancedCalendar_()) link = Calendar.Events.get(calId_(), plainId_(id)).hangoutLink || '';
     } catch (err) {}
-    return fmt_(s.start) + (isSeatNo_(s.kursi) ? ' · kursi ' + s.kursi : '') + (link ? ' · <a href="' + link + '">link Meet</a>' : '');
+    return seatLabel_(s) + (link ? ' · <a href="' + link + '">link Meet</a>' : '');
   }).join('<br>') + '</p>';
 }
 function manageLink_() { return CONFIG.SITE_URL ? '<a href="' + CONFIG.SITE_URL + '#atur">' + CONFIG.SITE_URL + '#atur</a>' : 'halaman Atur jadwal'; }
 
 function mailBooking_(m) {
   const pkgName = PKG[m.pkg] + (m.level ? ' ' + LEVEL[m.level] : '');
-  const left = m.credits - m.sessions.length;
-  const more = left > 0 ? '<p>Kamu masih bisa memilih ' + left + ' sesi lagi kapan saja di ' + manageLink_() + ' dengan kode <b>' + m.code + '</b> dan email ini.</p>' : '';
+  const where = m.batchTitle ? ' · <b>' + esc_(m.batchTitle) + '</b>' : '';
   let body;
-  if (m.status === ST.WAIT) {
-    body = '<p>Halo ' + esc_(m.name) + ',</p><p>Terima kasih sudah daftar <b>' + esc_(CONFIG.CLASS_NAME) + '</b> (' + pkgName + '). Kode pesertamu <b>' + m.code + '</b>. Kursimu kami tahan sampai <b>' + fmt_(m.payBy) + '</b> (' + CONFIG.HOLD_HOURS + ' jam).</p>' +
-      '<p><b>Total: ' + rp_(m.total) + '</b> untuk ' + CONFIG.SESSIONS + ' sesi' + (m.early ? ' (harga early-bird ' + rp_(m.per) + ' per sesi)' : '') + '<br>' +
+  if (m.status === ST.WAITLIST) {
+    body = '<p>Halo ' + esc_(m.name) + ',</p><p>Kamu masuk daftar tunggu' + where + '. Begitu ada kursi kosong, kami kabari lewat email ini. Kode kamu <b>' + m.code + '</b>.</p>' +
+      '<p>Kalau tidak mau menunggu, batch lain untuk level yang sama ada di ' + (CONFIG.SITE_URL || 'situs kami') + '.</p>';
+  } else if (m.status === ST.WAIT) {
+    const what = m.pkg === 'trial' ? 'sesi coba (Sesi 1)' : CONFIG.SESSIONS + ' sesi';
+    body = '<p>Halo ' + esc_(m.name) + ',</p><p>Terima kasih sudah daftar <b>' + esc_(CONFIG.CLASS_NAME) + '</b> (' + pkgName + ')' + where + '. Kode pesertamu <b>' + m.code + '</b>. Kursimu kami tahan sampai <b>' + fmt_(m.payBy) + '</b> (' + CONFIG.HOLD_HOURS + ' jam).</p>' +
+      '<p><b>Total: ' + rp_(m.total) + '</b> untuk ' + what + (m.early ? ' (harga early-bird ' + rp_(m.per) + ' per sesi)' : '') + '<br>' +
       'Transfer ke ' + esc_(CONFIG.BANK_NAME) + ' ' + esc_(CONFIG.BANK_NUMBER) + ' a.n. ' + esc_(CONFIG.BANK_HOLDER) + '<br>Berita transfer: <b>' + m.code + '</b></p>' +
-      schedHtml_(m.sessions) + more +
+      schedHtml_(m.sessions) +
       '<p><b>Setelah transfer, isi form bukti pembayaran sebelum batas waktu:</b><br>' + (proofUrl_(m.code) ? '<a href="' + proofUrl_(m.code) + '">' + proofUrl_(m.code) + '</a>' : '(link form menyusul)') + '</p>' +
       '<p>Kami cek paling lambat 1x24 jam. Begitu valid, undangan Google Calendar dan link Meet masuk ke email ini. Kalau lewat batas tanpa bukti, kursinya otomatis dilepas.</p>';
   } else {
     body = '<p>Halo ' + esc_(m.name) + ',</p><p>Permintaan sesi custom kamu (kode <b>' + m.code + '</b>) sudah masuk. Kami cek topiknya dan kirim harga final lewat WhatsApp paling lambat besok.</p>' + schedHtml_(m.sessions);
   }
   sendMail_(m.email, 'Pendaftaran ' + m.code + ' · ' + CONFIG.CLASS_NAME, body + footer_());
-  sendMail_(ownerEmail_(), '[Booking baru] ' + m.code + ' · ' + pkgName + ' · ' + m.name,
+  sendMail_(ownerEmail_(), '[Booking baru] ' + m.code + ' · ' + pkgName + (m.batchTitle ? ' · ' + m.batchTitle : '') + ' · ' + m.name,
     '<p><b>' + m.status + '</b></p><p>' + esc_(m.name) + '<br>' + esc_(m.email) + '<br>WA: ' + esc_(m.wa) + '</p>' +
     (m.total ? '<p>Total ' + rp_(m.total) + (m.early ? ' (early-bird)' : '') + '</p>' : '') + schedHtml_(m.sessions) + (m.note ? '<p>Catatan: ' + esc_(m.note) + '</p>' : '') +
-    '<p>Setelah dana masuk: buka Sheet, pilih barisnya, menu <b>Kelas Claude > Konfirmasi lunas</b>.</p>');
+    (m.status === ST.WAIT ? '<p>Setelah bukti masuk, tandai Valid di tab Bukti Bayar.</p>' : ''));
 }
 
 function sendMail_(to, subject, html) { MailApp.sendEmail({ to: to, subject: subject, htmlBody: html, name: 'Skillactiv', replyTo: ownerEmail_() }); }
@@ -846,20 +1229,22 @@ function onProofSubmit(e) {
       if (r.status === ST.WAIT) {
         const b = sheet_(SHEET_BOOKING);
         b.getRange(r.row, COL['Status']).setValue(ST.VERIFY);
-        b.getRange(r.row, COL['Batas bayar']).setValue(new Date(r.created.getTime() + CONFIG.VERIFY_HOURS * 36e5));
+        // 24 jam dihitung dari saat daftar (atau saat lanjut paket), yaitu batas bayar dikurangi HOLD_HOURS
+        const base = r.deadline instanceof Date ? r.deadline.getTime() - CONFIG.HOLD_HOURS * 36e5 : r.created.getTime();
+        b.getRange(r.row, COL['Batas bayar']).setValue(new Date(base + CONFIG.VERIFY_HOURS * 36e5));
       }
     }
     const set = function (h, v) { const c = proofCol_(sh, h); if (c) sh.getRange(row, c).setValue(v); };
     set('Nama terdaftar', r ? r.nama : '-');
     set('Paket', r ? r.paket + (r.level ? ' ' + r.level : '') : '-');
-    set('Total tagihan', r ? r.total : '');
+    set('Total tagihan', r ? r.total - r.paid : '');
     set('Status booking', note);
     set('Status verifikasi', VERIF.PENDING);
   } finally { lock.releaseLock(); }
   try {
     sendMail_(ownerEmail_(), '[Bukti bayar] ' + (r ? r.code + ' · ' + r.nama : 'kode tidak dikenal'),
       '<p>Bukti pembayaran baru masuk. Cek tab <b>' + SHEET_PROOF + '</b>, lalu ubah kolom <b>Status verifikasi</b> jadi Valid atau Invalid.</p>' +
-      (r ? '<p>Tagihan: ' + rp_(r.total) + '</p>' : '') + '<p>Status: ' + esc_(note) + '</p>');
+      (r ? '<p>Tagihan: ' + rp_(r.total - r.paid) + '</p>' : '') + '<p>Status: ' + esc_(note) + '</p>');
   } catch (err) { console.error(err); }
 }
 
@@ -919,6 +1304,7 @@ function rowObj_(v, row) {
     level: String(g('Level')), nama: String(g('Nama')), email: String(g('Email')).trim().toLowerCase(), wa: String(g('WhatsApp')), note: String(g('Catatan')),
     early: g('Early-bird') === true || String(g('Early-bird')).toUpperCase() === 'TRUE', total: num_(g('Total')), deadline: g('Batas bayar'),
     credits: num_(g('Jatah sesi')) > 0 ? num_(g('Jatah sesi')) : CONFIG.SESSIONS, confirmed: !!g('Dikonfirmasi'),
+    batch: String(g('Batch') || '').trim(), paid: num_(g('Sudah dibayar')),
   };
 }
 
@@ -926,7 +1312,8 @@ function seatRows_() {
   const sh = sheet_(SHEET_SEATS), n = sh.getLastRow() - 1;
   if (n < 1) return [];
   return sh.getRange(2, 1, n, SEAT_HEADERS.length).getValues().map(function (v, i) {
-    return { row: i + 2, code: String(v[0]).trim(), start: toDate_(v[1]), level: String(v[2]), kursi: isSeatNo_(v[3]) ? Number(v[3]) : String(v[3]), nama: String(v[4]), status: String(v[5]) };
+    return { row: i + 2, code: String(v[0]).trim(), start: toDate_(v[1]), level: String(v[2]), kursi: isSeatNo_(v[3]) ? Number(v[3]) : String(v[3]), nama: String(v[4]), status: String(v[5]),
+      batch: String(v[6] || '').trim(), n: num_(v[7]), type: String(v[8] || '') };
   }).filter(function (s) { return s.code && !isNaN(s.start); });
 }
 
@@ -943,6 +1330,7 @@ function newCode_(rows) {
   return c;
 }
 /** Angka dari sel; sel yang terformat tanggal tidak dianggap angka. */
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
 function num_(v) { if (v instanceof Date) return 0; const n = Number(v); return isNaN(n) ? 0 : n; }
 function reason_(msg, reason) { const e = new Error(msg); e.reason = reason; return e; }
 function clean_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); }

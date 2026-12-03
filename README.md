@@ -27,24 +27,41 @@ Backend sudah terpasang di akun **wahyudamarjt@gmail.com**. ID project dan cara 
 
 ## Cara kerja jadwal
 
-Jadwal bergulir otomatis dari aturan di `Code.gs` (bagian `ATURAN JADWAL`). Tanggal tidak perlu diisi manual, dan kalender bisa dibuka sampai bulan dan tahun berapa pun.
+### Semi-privat = batch berjudul
+- **Batch** = 1 level, 4 pertemuan seminggu sekali di hari dan jam yang sama, maksimal 4 kursi. Contoh judul: *Pemula · Batch 03 · Selasa malam*.
+- Keempat tanggal dan judul materinya tampil sejak awal, misalnya *Sesi 2 · Prompt yang jelas*.
+- Kamu cukup mengisi **jam mengajar mingguan** di `Code.gs` → `TEACHING_SLOTS` (hari, jam, level yang boleh). Defaultnya mengikuti aturan lama:
 
-| Hari | Semi-privat |
-|---|---|
-| Senin, Rabu | Pemula |
-| Selasa, Kamis | Menengah |
-| Jumat | Lanjutan |
-| Sabtu, Minggu | semua level |
+  | Hari | Level | Jam |
+  |---|---|---|
+  | Senin, Rabu | Pemula | 09.00, 19.30 |
+  | Selasa, Kamis | Menengah | 09.00, 19.30 |
+  | Jumat | Lanjutan | 09.00, 19.30 |
+  | Sabtu, Minggu | semua level | 09.00, 13.00, 15.30 |
 
-- **Jam hari kerja:** 09.00 dan 19.30. Sesi 15.00 baru dibuka kalau sesi pagi dan malam di hari itu sudah penuh (`AFTERNOON_MODE: 'auto'`; bisa diganti `'always'` atau `'never'`).
-- **Jam akhir pekan:** 09.00, 13.00, dan 15.30.
-- **Mulai:** 14 Desember 2026 (`START_DATE`). Sesi bisa dipesan paling cepat 24 jam sebelumnya.
-- **Satu sesi = maks 4 kursi, satu level.** Di akhir pekan, level sebuah sesi ditentukan oleh pendaftar pertamanya. Contohnya, Sabtu 09.00 bisa jadi kelas Pemula atau Menengah, tergantung siapa yang daftar duluan. Level lain otomatis tidak melihat jam itu.
-- **Peserta bebas memilih hari tiap minggu.** Saat daftar, peserta memilih 1-4 sesi. Sisanya bisa dipilih nanti di **Atur jadwal** (bagian bawah form) pakai kode + email.
-- **Ganti jadwal:** peserta bisa membatalkan sesi sampai 24 jam sebelumnya. Jatahnya kembali dan bisa dipakai di tanggal lain.
-- **Privat & custom** bebas pilih jam mulai tiap 30 menit dari 07.00 sampai 20.30, hari apa saja (`PRIVATE_FIRST_START`, `PRIVATE_LAST_START`). Jam kelas semi-privat (hari kerja 09.00 & 19.30, akhir pekan 09.00, 13.00, 15.30) dan sesi yang sudah terisi otomatis dilewati. Jam lain bisa di-request lewat WhatsApp. **Custom** cuma 1 sesi, harganya menyusul.
-- **Bentrok:** jam yang bentrok dengan acara lain di Google Calendar-mu (plus jeda 15 menit) otomatis disembunyikan.
-- **Libur:** buat acara **seharian** berjudul `Libur` atau `Cuti` di Google Calendar. Seluruh hari itu tertutup. Acara seharian dengan judul lain (ulang tahun, pengingat) tidak memblok.
+- **Batch dibuka otomatis.** Tiap level selalu punya minimal 2 batch yang bisa didaftar (`OPEN_BATCHES_PER_LEVEL`), sebisa mungkin satu di jam kerja dan satu di malam atau akhir pekan.
+  - Begitu sebuah batch penuh, sistem membuka batch baru di jam mengajar kosong berikutnya, minimal 3 hari dari hari itu.
+  - Jam yang sudah dipakai batch lain, kelas privat, atau acara di Google Calendar-mu otomatis dilewati.
+- **Event Calendar** berjudul misalnya *Kelas Claude · Pemula B03 · Sesi 2/4 · Prompt yang jelas*.
+- **Sesi coba** (Rp250.000): ikut Sesi 1 saja dari batch yang sedang buka, hanya kalau masih ada kursi kosong.
+  - Pendaftaran sesi coba ditutup H-1, dan pesertanya tidak mengurangi kuota early-bird.
+  - Kalau lanjut, peserta klik **Lanjut paket** di Atur jadwal dan cukup membayar sisanya.
+  - Kalau sisanya tidak dibayar dalam 2 jam, bookingnya kembali jadi sesi coba yang sudah lunas.
+- **Sesi pengganti:** peserta yang berhalangan memilih **Ganti jadwal**, lalu ikut sesi bernomor sama di batch lain (level sama) yang masih ada kursi.
+- **Pindah batch:** sebelum Sesi 1, peserta bisa memindahkan keempat sesinya ke batch lain, gratis.
+- **Daftar tunggu:** kalau batch penuh, situs menawarkan batch berikutnya atau daftar tunggu. Kalau ada kursi yang kosong lagi, peserta daftar tunggu otomatis diberi tahu lewat email.
+- **Go/no-go:** H-2 sebelum Sesi 1, kalau peserta paket baru 1 orang (batas `MIN_RUN` = 2), peserta otomatis dapat email dengan dua pilihan: pindah ke batch berikutnya, atau naik ke privat dengan tambahan biaya. Kamu juga dapat email berisi link WhatsApp peserta. Hasil cek ini tercatat di kolom *Go/no-go* tab **Batch**.
+- **Menutup batch:** ubah kolom *Status* di tab **Batch** jadi `Tutup` (tidak menerima pendaftar baru) atau `Batal`.
+
+### Privat dan custom
+- Peserta privat bebas memilih jam mulai tiap 30 menit, 07.00-20.30, di hari apa saja. Syaratnya: 4 jadwal, maksimal 2 per minggu.
+- Jam mengajar semi-privat selalu dikosongkan untuk privat. Custom cuma 1 sesi, dan harganya menyusul.
+- Peserta bisa memesan paling cepat 24 jam sebelumnya, dan membatalkan atau mengganti jadwal sampai 24 jam sebelumnya.
+
+### Libur
+Buat acara **seharian** berjudul `Libur` atau `Cuti` di Google Calendar. Batch baru tidak akan memakai hari itu.
+
+Batch yang **sudah terbuka** tidak berubah otomatis. Contohnya, kalau 25 Desember jatuh di dalam batch yang sudah ada, ubah tanggalnya di tab **Batch** lalu kabari pesertanya.
 
 ## Pembayaran dan verifikasi
 
@@ -67,8 +84,9 @@ https://docs.google.com/spreadsheets/d/1w810Y2VWoVO7L-uYiu2ubAXErRwAbHw9wRwSffw-
 | Tab | Isi |
 |---|---|
 | **Booking** | satu baris per pendaftar: kode, status, paket, level, kontak, total, batas bayar, jatah sesi |
-| **Jadwal** | satu baris per kursi per sesi: kode, waktu mulai, level, nomor kursi, nama, status |
-| **Sesi** | ringkasan otomatis berapa kursi terisi di tiap sesi |
+| **Jadwal** | satu baris per kursi per sesi: kode, waktu mulai, level, nomor kursi, nama, status, batch, sesi ke-, tipe (Paket/Coba/Pengganti/Privat) |
+| **Batch** | daftar batch: ID, level, judul, jam, 4 tanggal, kapasitas, Status (Buka/Tutup/Batal), Go/no-go |
+| **Sesi** | ringkasan otomatis kursi terisi per sesi dan batch |
 | **Bukti Bayar** | jawaban Google Form + kolom Status verifikasi (Pending / Valid / Invalid) |
 
 Menu **Kelas Claude** di toolbar Sheet:
@@ -80,7 +98,7 @@ Menu **Kelas Claude** di toolbar Sheet:
 
 | Apa | Di mana |
 |---|---|
-| Hari per level, jam, tanggal mulai, jumlah kursi | `Code.gs` → bagian `ATURAN JADWAL`, lalu update deploy (lihat CATATAN.md) |
+| Jam mengajar, jumlah batch terbuka, minimal peserta, judul sesi | `Code.gs` → bagian `KELAS SEMI-PRIVAT (BATCH)`, lalu update deploy (lihat CATATAN.md) |
 | Harga dan kuota early-bird | `Code.gs` → `PRICES`, `EARLY_BIRD_QUOTA` |
 | Kalimat di situs (ID/EN) | `i18n.js` |
 | WhatsApp, rekening, QRIS | `config.js` (tampilan situs) **dan** `Code.gs` (email otomatis) |
