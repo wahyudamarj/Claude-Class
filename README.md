@@ -16,6 +16,8 @@ claude-class/
 ├── app.js        logika halaman, kalender, kursi, atur jadwal
 ├── i18n.js       semua teks ID + EN (ubah kalimat di sini)
 ├── hero3d.js     objek 3D di halaman atas (three.js dari CDN)
+├── stack3d.js    tumpukan 3D level di bagian kurikulum
+├── theater3d.js  kursi bioskop 3D di pemilihan batch
 ├── config.js     WhatsApp, rekening, QRIS, URL Apps Script
 ├── assets/       favicon (+ qris.png kalau dipakai)
 └── apps-script/  Code.gs + appsscript.json (backend di Google, tidak dipakai situs secara langsung)
@@ -116,7 +118,7 @@ Folder ini sudah tersambung ke repo **wahyudamarj/Claude-Class**. Jangan pakai *
 
 Update berikutnya: GitHub Desktop → Commit → **Push origin**.
 
-Setiap kali mengubah `app.js`, `i18n.js`, `styles.css`, `config.js`, atau `hero3d.js`, ganti juga angka `?v=...` di `index.html` (misalnya `?v=20261210`). Kalau tidak, browser pengunjung bisa tetap memakai file lama.
+Setiap kali mengubah `app.js`, `i18n.js`, `styles.css`, `config.js`, atau file `*3d.js`, ganti juga angka `?v=...` di `index.html` (misalnya `?v=20261210`). Kalau tidak, browser pengunjung bisa tetap memakai file lama.
 
 ### Netlify
 Drag folder `claude-class` ke https://app.netlify.com/drop. Kalau pakai Netlify, ganti `SITE_URL` di `Code.gs` dengan URL Netlify-nya.

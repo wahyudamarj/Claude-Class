@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261203d">
+<link rel="stylesheet" href="styles.css?v=20261203e">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"><div class="grid"></div><div class="orb"></div></div>
@@ -62,13 +62,18 @@
       <h2 data-i18n="cur.h2">Tiga level, tiap level 4 pertemuan.</h2>
       <p class="lede" data-i18n="cur.lede"></p>
     </div>
-    <div class="tabs rv" role="tablist" id="lvtabs">
-      <i aria-hidden="true"></i>
-      <button role="tab" id="tab-beginner" aria-controls="lv-beginner" aria-selected="true" data-level="beginner" data-i18n="lv.beginner">Pemula</button>
-      <button role="tab" id="tab-mid" aria-controls="lv-mid" aria-selected="false" tabindex="-1" data-level="mid" data-i18n="lv.mid">Menengah</button>
-      <button role="tab" id="tab-advanced" aria-controls="lv-advanced" aria-selected="false" tabindex="-1" data-level="advanced" data-i18n="lv.advanced">Lanjutan</button>
+    <div class="cur rv">
+      <div class="cur-nav">
+        <div class="stack3d" id="stack3d" aria-hidden="true"></div>
+        <div class="lvlist" role="tablist" id="lvtabs" aria-orientation="vertical">
+          <i aria-hidden="true"></i>
+          <button role="tab" id="tab-beginner" aria-controls="lv-beginner" aria-selected="true" data-level="beginner"><span class="n">01</span><span class="tx"><b data-i18n="lv.beginner">Pemula</b><small data-i18n="b.tag"></small></span></button>
+          <button role="tab" id="tab-mid" aria-controls="lv-mid" aria-selected="false" tabindex="-1" data-level="mid"><span class="n">02</span><span class="tx"><b data-i18n="lv.mid">Menengah</b><small data-i18n="m.tag"></small></span></button>
+          <button role="tab" id="tab-advanced" aria-controls="lv-advanced" aria-selected="false" tabindex="-1" data-level="advanced"><span class="n">03</span><span class="tx"><b data-i18n="lv.advanced">Lanjutan</b><small data-i18n="a.tag"></small></span></button>
+        </div>
+      </div>
+      <div class="levels" id="levels"></div>
     </div>
-    <div class="levels rv" id="levels"></div>
   </section>
 
   <section class="sec pricing" id="harga">
@@ -240,10 +245,11 @@
   <p class="end-small"><a id="wa-foot" href="#" target="_blank" rel="noopener">WhatsApp</a><a id="mail-foot" href="mailto:skillactiv@gmail.com">skillactiv@gmail.com</a><span data-i18n="end.tag"></span></p>
 </footer>
 
-<script src="config.js?v=20261203d"></script>
-<script src="i18n.js?v=20261203d"></script>
-<script src="app.js?v=20261203d"></script>
-<script type="module" src="hero3d.js?v=20261203d"></script>
-<script type="module" src="theater3d.js?v=20261203d"></script>
+<script src="config.js?v=20261203e"></script>
+<script src="i18n.js?v=20261203e"></script>
+<script src="app.js?v=20261203e"></script>
+<script type="module" src="hero3d.js?v=20261203e"></script>
+<script type="module" src="theater3d.js?v=20261203e"></script>
+<script type="module" src="stack3d.js?v=20261203e"></script>
 </body>
 </html>

@@ -99,20 +99,113 @@
   /* ---------- curriculum ---------- */
   const PFX = { beginner: "b", mid: "m", advanced: "a" };
   let curLevel = "beginner";
+  /* Kurikulum: sesi dibuka satu per satu. Sesi yang terbuka menampilkan contoh hasil praktiknya:
+     prompt diketik pelan, lalu hasilnya muncul baris demi baris (sekali per sesi). */
+  const KIND = { b: ["list", "code", "list", "list"], m: ["code", "chart", "list", "code"], a: ["term", "term", "code", "steps"] };
+  const openSess = { beginner: 0, mid: 0, advanced: 0 };
+  const played = new Set();
+  const hl = (x) => esc(x).replace(/(\{[^}]+\})/g, "<em>$1</em>").replace(/(&lt;\/?[a-z]+&gt;)/g, "<i>$1</i>").replace(/^(\s*)(&quot;[^&]+&quot;)(:)/, "$1<i>$2</i>$3").replace(/^(name|description)(:)/, "<i>$1</i>$2");
+  function previewHtml(p, n) {
+    const kind = KIND[p][n - 1], lines = t(`${p}.s${n}.out`).split("|");
+    let out;
+    if (kind === "chart") {
+      const bars = lines.slice(0, -1).map((x) => x.split(":")), max = Math.max(...bars.map((x) => +x[1]));
+      out = `<div class="pv-chart">${bars.map(([m, v], k) => `<span style="--k:${k};--h:${(v / max).toFixed(3)}"><b>${esc(v)}</b><i></i><small>${esc(m)}</small></span>`).join("")}</div><p class="pv-line pv-cap" style="--k:${bars.length}">${esc(lines[lines.length - 1])}</p>`;
+    } else if (kind === "list") {
+      out = `<ul class="pv-list">${lines.map((x, k) => `<li class="pv-line" style="--k:${k}">${esc(x).replace(/\[(\d)\]/g, "<sup>$1</sup>")}</li>`).join("")}</ul>`;
+    } else if (kind === "steps") {
+      out = `<ol class="pv-steps">${lines.map((x, k) => { const m = x.match(/^(\S+)\s+(.*)$/); return `<li class="pv-line${m[1] === "✓" ? " ok" : ""}" style="--k:${k}"><span>${esc(m[1])}</span>${esc(m[2])}</li>`; }).join("")}</ol>`;
+    } else {
+      out = `<pre class="pv-code ${kind}">${lines.map((x, k) => `<span class="pv-line${/^✓/.test(x) ? " ok" : ""}" style="--k:${k}">${kind === "term" ? esc(x).replace(/^([●✓])/, "<i>$1</i>") : hl(x)}</span>`).join("")}</pre>`;
+    }
+    const q = esc(t(`${p}.s${n}.ex`));
+    return `<figure class="pv" data-kind="${kind}">
+      <figcaption><span>${t("cur.preview")}</span><code>${esc(t(`${p}.s${n}.f`))}</code></figcaption>
+      <div class="pv-ask"><span class="pv-who">${kind === "term" ? "&gt;" : t("cur.you")}</span><p class="pv-q" data-q="${q}">${q}</p></div>
+      <div class="pv-out">${out}</div></figure>`;
+  }
   function renderCurriculum() {
     $("#levels").innerHTML = LEVELS.map((lv) => {
       const p = PFX[lv];
       return `<article class="level" id="lv-${lv}" role="tabpanel" aria-labelledby="tab-${lv}" data-level="${lv}"${lv === curLevel ? "" : " hidden"}>
-        <div class="who"><h3>${t("who.h")}</h3><ul>${[1, 2, 3].map((i) => `<li>${t(`${p}.who${i}`)}</li>`).join("")}</ul>
+        <div class="lv-meta"><div class="who"><h3>${t("who.h")}</h3><ul>${[1, 2, 3].map((i) => `<li>${t(`${p}.who${i}`)}</li>`).join("")}</ul></div>
           <p class="take"><span>${t("take.h")}</span>${t(`${p}.take`)}</p></div>
-        <ol class="sessions">${[1, 2, 3, 4].map((i) => `<li><h4>${t(`${p}.s${i}.h`)}</h4><p>${t(`${p}.s${i}.p`)}</p><p class="do">${t(`${p}.s${i}.do`)}</p></li>`).join("")}</ol>
+        <ol class="sessions">${[1, 2, 3, 4].map((i) => {
+          const on = openSess[lv] === i - 1;
+          return `<li class="ss${on ? " open" : ""}">
+            <button type="button" class="ss-h" id="ss-${lv}-${i}" aria-expanded="${on}" aria-controls="ssb-${lv}-${i}" data-ss="${i - 1}">
+              <span class="ss-n">0${i}</span><span class="ss-t"><b>${t(`${p}.s${i}.h`)}</b><small>${t(`${p}.s${i}.do`)}</small></span><span class="ss-x" aria-hidden="true"></span></button>
+            <div class="ss-b" id="ssb-${lv}-${i}" role="region" aria-labelledby="ss-${lv}-${i}"><div class="ss-in"${on ? "" : " inert"}>
+              <p class="ss-p">${t(`${p}.s${i}.p`)}</p>${previewHtml(p, i)}</div></div></li>`;
+        }).join("")}</ol>
       </article>`;
     }).join("");
+    $$(".pv").forEach((f) => { if (reduce || played.has(pvKey(f.closest(".ss")))) f.classList.add("done"); });
   }
+  const pvKey = (li) => `${li.closest(".level").dataset.level}-${$$(".ss", li.parentNode).indexOf(li)}-${LANG}`;
+  function play(li) {
+    const f = $(".pv", li), key = pvKey(li);
+    if (!f || played.has(key)) return;
+    played.add(key);
+    if (reduce) { f.classList.add("done"); return; }
+    const q = $(".pv-q", f), full = q.dataset.q, dur = Math.min(1100, full.length * 24), t0 = performance.now();
+    f.classList.remove("done"); f.classList.add("typing");
+    q.textContent = "";
+    const step = (now) => {
+      if (!q.isConnected) return;
+      const k = Math.min(1, (now - t0) / dur);
+      q.textContent = full.slice(0, Math.round(full.length * k));
+      if (k < 1) requestAnimationFrame(step);
+      else setTimeout(() => { f.classList.remove("typing"); f.classList.add("done"); }, 180);
+    };
+    requestAnimationFrame(step);
+  }
+  // pratinjau pertama baru diputar saat bagian kurikulum terlihat
+  let curSeen = false;
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver((es, o) => es.forEach((e) => {
+      if (!e.isIntersecting) return;
+      curSeen = true; o.disconnect();
+      const li = $(`#lv-${curLevel} .ss.open`);
+      if (li) play(li);
+    }), { threshold: 0.3 }).observe($("#levels"));
+  } else curSeen = true;
+  function openSession(level, i, fromStack) {
+    openSess[level] = i;
+    const panel = $(`#lv-${level}`), items = $$(".ss", panel);
+    items.forEach((li, k) => {
+      const on = k === i;
+      li.classList.toggle("open", on);
+      $(".ss-h", li).setAttribute("aria-expanded", on);
+      $(".ss-in", li).inert = !on;
+    });
+    syncStack();
+    if (items[i]) {
+      play(items[i]);
+      if (fromStack && innerWidth < 900) items[i].scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+    }
+  }
+  $("#levels").addEventListener("click", (e) => {
+    const btn = e.target.closest(".ss-h");
+    if (btn) openSession(btn.closest(".level").dataset.level, +btn.dataset.ss);
+  });
+  $("#levels").addEventListener("pointerover", (e) => {
+    const btn = e.target.closest(".ss-h");
+    if (window.Stack3D) window.Stack3D.hover(btn ? +btn.dataset.ss : null);
+  });
+  $("#levels").addEventListener("pointerleave", () => window.Stack3D && window.Stack3D.hover(null));
+  function syncStack() { if (window.Stack3D) window.Stack3D.set(curLevel, openSess[curLevel]); }
+  document.addEventListener("stack3d-ready", syncStack);
+  document.addEventListener("stack3d-pick", (e) => {
+    const { level, session } = e.detail;
+    if (level !== curLevel) { selectLevel(level); setRadio("level", level); }
+    if (session != null) openSession(level, session, true);
+  });
   const tabs = $("#lvtabs"), tabBtns = $$('[role="tab"]', tabs);
   function selectLevel(level, focus) {
     const i = LEVELS.indexOf(level);
     if (i < 0) return;
+    const changed = curLevel !== level;
     curLevel = level;
     tabs.style.setProperty("--i", i);
     tabBtns.forEach((b, j) => { b.setAttribute("aria-selected", j === i); b.tabIndex = j === i ? 0 : -1; });
@@ -120,16 +213,18 @@
       const on = p.dataset.level === level;
       if (on && p.hidden) {
         p.hidden = false;
-        [...$$(".who > *", p), ...$$(".sessions li", p)].forEach((el, k) => el.style.setProperty("--k", k));
+        [...$$(".lv-meta > *", p), ...$$(".sessions > li", p)].forEach((el, k) => el.style.setProperty("--k", k));
         p.classList.remove("enter"); void p.offsetWidth; p.classList.add("enter");
       } else if (!on) p.hidden = true;
     });
+    syncStack();
+    if (changed && curSeen) { const li = $(`#lv-${level} .ss.open`); if (li) setTimeout(() => play(li), reduce ? 0 : 420); }
     if (focus) tabBtns[i].focus();
   }
   tabBtns.forEach((b, i) => {
     b.addEventListener("click", () => { selectLevel(b.dataset.level); setRadio("level", b.dataset.level); });
     b.addEventListener("keydown", (e) => {
-      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
       if (!d) return;
       e.preventDefault();
       selectLevel(LEVELS[(i + d + 3) % 3], true);
