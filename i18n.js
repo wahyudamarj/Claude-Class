@@ -5,7 +5,7 @@ window.I18N = {
     "nav.materi": "Materi", "nav.harga": "Harga", "nav.book": "Pilih jadwal",
     "theme.toDark": "Ganti ke mode gelap", "theme.toLight": "Ganti ke mode terang", "lang.label": "Bahasa",
 
-    "hero.h1": "Pakai Claude buat kerja beneran, dalam <em>4 pertemuan.</em>",
+    "hero.h1": "Dari nol sampai lancar pakai Claude, cukup <em>4 pertemuan.</em>",
     "hero.sub": "Kelas kecil maksimal 4 orang, atau privat. Masih ragu? Ikut satu sesi coba dulu.",
     "hero.cta": "Pilih jadwal",
 
@@ -129,7 +129,7 @@ window.I18N = {
     "nav.materi": "Curriculum", "nav.harga": "Pricing", "nav.book": "Book a seat",
     "theme.toDark": "Switch to dark mode", "theme.toLight": "Switch to light mode", "lang.label": "Language",
 
-    "hero.h1": "Use Claude for real work, in <em>4 sessions.</em>",
+    "hero.h1": "From zero to fluent with Claude, in just <em>4 sessions.</em>",
     "hero.sub": "Small groups of up to 4, or one-on-one. Not sure yet? Try one session first.",
     "hero.cta": "Book a seat",
 
