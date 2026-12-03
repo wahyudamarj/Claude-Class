@@ -15,7 +15,7 @@
   let RULES = {
     start: "2026-12-14", seats: 4, sessions: SESSIONS, leadHours: 24,
     levelDays: { 0: LEVELS, 1: ["beginner"], 2: ["mid"], 3: ["beginner"], 4: ["mid"], 5: ["advanced"], 6: LEVELS },
-    weekdayTimes: ["09:00", "19:30"], weekendTimes: ["09:00", "13:00", "15:30"], afternoon: "15:00", privateFirst: "07:00", privateLast: "20:30",
+    weekdayTimes: ["09:00", "19:30"], weekendTimes: ["09:00", "13:00", "15:30"], afternoon: "15:00", privateFirst: "07:00", privateLast: "20:30", perWeek: 2,
   };
 
   /* ---------- helpers ---------- */
@@ -36,6 +36,8 @@
   const ymdOf = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(d));
   const ymOf = (d) => ymdOf(d).slice(0, 7);
   const addYm = (ym, n) => { const [y, m] = ym.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0"); };
+  // Senin dari minggu tanggal itu (WIB), dipakai untuk aturan maks sesi per minggu
+  const weekOf = (d) => { const [y, m, dd] = ymdOf(d).split("-").map(Number); const t0 = Date.UTC(y, m - 1, dd); return new Date(t0 - ((new Date(t0).getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
   const wib = (ymd, time) => new Date(ymd + "T" + time + ":00+07:00");
   const isSeat = (v) => /^\d+$/.test(String(v));
   const waNumber = String(C.WHATSAPP || "").replace(/[^\d]/g, "");
@@ -150,6 +152,7 @@
       manage: (code, email) => post({ action: "manage", code, email }),
       add: (code, email, sessions) => post({ action: "add", code, email, sessions }),
       drop: (code, email, start) => post({ action: "drop", code, email, start }),
+      cancel: (code, email) => post({ action: "cancel", code, email }),
     };
   }
   function demoApi() {
@@ -193,9 +196,10 @@
       manage: async () => ({ ok: false, error: "Demo", reason: "auth" }),
       add: async () => ({ ok: false, error: "Demo" }),
       drop: async () => ({ ok: false, error: "Demo" }),
+      cancel: async () => ({ ok: true }),
     };
   }
-  const errText = (r) => (r && r.reason === "slot" ? (LANG === "id" && r.error ? r.error : t("err.slot")) : r && r.reason === "auth" ? t("manage.auth") : (r && r.error) || t("err.net"));
+  const errText = (r) => (r && (r.reason === "week" || r.reason === "need") ? (LANG === "id" && r.error ? r.error : t(r.reason === "week" ? "err.week" : "err.need", { w: RULES.perWeek, n: SESSIONS, have: "" })) : r && r.reason === "slot" ? (LANG === "id" && r.error ? r.error : t("err.slot")) : r && r.reason === "auth" ? t("manage.auth") : (r && r.error) || t("err.net"));
 
   /* ---------- pricing + early-bird ---------- */
   let INFO = null;
@@ -269,6 +273,7 @@
       S.open = null;
     }
     const pickOf = (start) => S.picks.find((p) => p.start === start);
+    const weekCount = (d) => { const w = weekOf(d); return S.picks.filter((p) => weekOf(p.start) === w).length + existing().filter((k) => weekOf(k) === w).length; };
 
     function slotHtml(s) {
       const mine = pickOf(s.start), done = existing().includes(new Date(s.start).getTime());
@@ -312,8 +317,9 @@
         const info = data && data.days ? data.days.find((x) => x.date === date) : null;
         const anyOpen = info && info.slots.some((s) => s.open);
         const picked = S.picks.some((p) => ymdOf(p.start) === date);
+        const wkFull = pkg() !== "custom" && !picked && weekCount(date + "T12:00:00+07:00") >= RULES.perWeek;
         const dots = !info ? "" : pkg() !== "semi" ? '<span class="dots"><b></b></span>' : `<span class="dots">${info.slots.map((s) => `<b class="${s.open ? (s.taken.length ? "some" : "") : "full"}"></b>`).join("")}</span>`;
-        cells += `<button type="button" class="d${info ? " has" : ""}${info && !anyOpen ? " full" : ""}${date === S.day ? " sel" : ""}${picked ? " picked" : ""}${date === today ? " today" : ""}"
+        cells += `<button type="button" class="d${info ? " has" : ""}${info && !anyOpen ? " full" : ""}${date === S.day ? " sel" : ""}${picked ? " picked" : ""}${wkFull ? " wkfull" : ""}${date === today ? " today" : ""}"
           data-day="${date}" data-f="day-${date}" ${info ? "" : "disabled"} aria-pressed="${date === S.day}" aria-label="${esc(dayLong(date + "T12:00:00+07:00"))}"><span class="n">${d}</span>${dots}</button>`;
       }
       let dayHtml;
@@ -338,7 +344,8 @@
       const label = new Intl.DateTimeFormat(loc(), { month: "long", year: "numeric", timeZone: "UTC" }).format(first);
       const chips = S.picks.map((p) => `<li class="chip${p.fresh ? " fresh" : ""}"><span>${esc(dayShort(p.start))}, ${hm(p.start)}${isSeat(p.seat) ? " · " + t("tray.seat", { n: p.seat }) : ""}</span>
         <button type="button" class="x" data-rm="${p.start}" data-f="rm-${p.start}" aria-label="${esc(t("tray.remove"))}">×</button></li>`).join("");
-      const later = opts.mode === "book" && pkg() !== "custom" && S.picks.length < max() ? `<p class="tray-note">${t("tray.later")}</p>` : "";
+      const later = "";
+      const prog = `<span class="prog" aria-hidden="true">${Array.from({ length: max() }, (_, i) => `<i class="${i < S.picks.length ? "on" : ""}"></i>`).join("")}</span>`;
       const focusKey = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.f : null;
       root.innerHTML = `<div class="picker">
         <div class="cal">
@@ -353,7 +360,7 @@
         <div class="day">${dayHtml}</div>
       </div>
       <div class="tray">
-        <div class="tray-head"><b>${t("tray.h")}</b><span>${t("tray.count", { n: S.picks.length, max: max() })}</span></div>
+        <div class="tray-head"><b>${t("tray.h")}</b><span>${prog}${t("tray.count", { n: S.picks.length, max: max() })}</span></div>
         ${S.picks.length ? `<ul class="chips">${chips}</ul>` : `<p class="tray-empty">${t("tray.empty")}</p>`}
         ${later}<p class="err" role="alert">${esc(S.err)}</p>
       </div>`;
@@ -368,6 +375,7 @@
       const cur = pickOf(start);
       if (cur) { if (cur.seat === seat && pkg() !== "semi") S.picks = S.picks.filter((p) => p !== cur); else cur.seat = seat; }
       else if (S.picks.length >= max()) { S.err = t("err.max", { max: max() }); render(); return; }
+      else if (pkg() !== "custom" && weekCount(start) >= RULES.perWeek) { S.err = t("err.week", { w: RULES.perWeek }); render(); return; }
       else S.picks.push({ start, seat, fresh: true });
       S.picks.sort((a, b) => new Date(a.start) - new Date(b.start));
       if (pkg() === "semi") S.open = null;
@@ -394,17 +402,30 @@
       render,
       picks: () => S.picks.map((p) => ({ start: p.start, seat: p.seat })),
       reset() { S.cache = {}; S.loading = {}; S.picks = []; S.day = null; S.open = null; S.err = ""; S.ym = minYm(); render(); opts.onChange && opts.onChange(); },
+      clear() { S.picks = []; S.err = ""; S.open = null; render(); opts.onChange && opts.onChange(); },
       invalidate() { S.cache = {}; S.loading = {}; render(); },
       error(msg) { S.err = msg; render(); },
       dropPicks(starts) { S.picks = S.picks.filter((p) => !starts.includes(p.start)); render(); },
     };
   }
 
-  const picker = Picker($("#picker"), { mode: "book", pkg: () => B.pkg, level: () => B.level, max: () => (B.pkg === "custom" ? 1 : SESSIONS), onChange: () => { paintSum(); $("#err1").textContent = ""; } });
+  const picker = Picker($("#picker"), { mode: "book", pkg: () => B.pkg, level: () => B.level, max: () => (B.pkg === "custom" ? 1 : SESSIONS), onChange: () => { paintSum(); paintRule(); $("#err1").textContent = ""; } });
+  const need = () => (B.pkg === "custom" ? 1 : SESSIONS);
+  // tanda aturan di awal: wajib pilih semua sesi, maks per minggu, plus progres
+  function paintRule() {
+    const n = picker.picks().length, ok = n === need();
+    $("#rule").innerHTML = `<span class="rule-dots" aria-hidden="true">${Array.from({ length: need() }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>
+      <span>${B.pkg === "custom" ? t("rule.custom") : t("rule.p", { n: need(), w: RULES.perWeek })}</span><b>${t("rule.count", { n, max: need() })}</b>`;
+    $("#rule").classList.toggle("ok", ok);
+    $("#next1").classList.toggle("wait", !ok);
+    $("#next1").setAttribute("aria-disabled", String(!ok));
+    $("#reset1").hidden = n === 0;
+  }
+  $("#reset1").addEventListener("click", () => picker.clear());
 
   form.addEventListener("change", (e) => {
     const el = e.target;
-    if (el.name === "package") { B.pkg = el.value; $("#f-level").hidden = B.pkg === "custom"; paintWeek(); picker.reset(); }
+    if (el.name === "package") { B.pkg = el.value; $("#f-level").hidden = B.pkg === "custom"; paintWeek(); picker.reset(); paintRule(); }
     if (el.name === "level") { B.level = el.value; paintWeek(); picker.reset(); }
   });
   $$("[data-pick]").forEach((a) => a.addEventListener("click", () => { setRadio("package", a.dataset.pick); if (B.step !== 1) goStep(1, true); }));
@@ -417,6 +438,17 @@
   function paintSum() { $("#sum").innerHTML = priceLine(); $("#sum2").innerHTML = priceLine(); }
 
   const stepsEl = $$("#steps li");
+  // langkah di atas bisa diklik untuk mundur (atau maju kalau syaratnya sudah terpenuhi)
+  stepsEl.forEach((li, i) => {
+    li.tabIndex = 0; li.setAttribute("role", "button");
+    const go = () => {
+      if (B.step === 3 || i + 1 === B.step) return;
+      if (i === 0) goStep(1, true);
+      else if (i === 1 && B.step === 1) $("#next1").click();
+    };
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
   function goStep(n, back) {
     B.step = n;
     $$(".step", form).forEach((el) => {
@@ -424,7 +456,7 @@
       el.hidden = !on;
       if (on) { el.classList.remove("in", "back-in"); void el.offsetWidth; el.classList.add("in"); if (back) el.classList.add("back-in"); }
     });
-    stepsEl.forEach((li, i) => { li.classList.toggle("on", i === n - 1); li.classList.toggle("done", i < n - 1); if (i === n - 1) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
+    stepsEl.forEach((li, i) => { li.classList.toggle("on", i === n - 1); li.classList.toggle("done", i < n - 1); li.classList.toggle("nav", n !== 3 && i < 2 && i !== n - 1); if (i === n - 1) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
     const top = form.getBoundingClientRect().top;
     if (top < 0 || top > innerHeight * 0.6) scrollTo(form);
   }
@@ -435,7 +467,8 @@
     $("#f-note").placeholder = t(custom ? "f.topicPh" : "f.notePh");
   }
   $("#next1").addEventListener("click", () => {
-    if (!picker.picks().length) { $("#err1").textContent = t("err.none"); return; }
+    const have = picker.picks().length;
+    if (have !== need()) { $("#err1").textContent = t("err.need", { n: need(), have }); $("#rule").classList.remove("shake"); void $("#rule").offsetWidth; $("#rule").classList.add("shake"); return; }
     $("#err1").textContent = "";
     noteLabels();
     goStep(2);
@@ -499,12 +532,22 @@
     return waBtn(t("wa.paid", { name: body ? body.name : "", code: r.code, total: rp(r.total) }), t("done.wa"));
   }
 
+  function doneActions(r) {
+    return `<div class="done-actions">
+      <button type="button" class="link danger" data-act="cancel-booking">${t("btn.cancelBooking")}</button>
+      <button type="button" class="link" data-act="again">${t("btn.again")} <span class="arr" aria-hidden="true">→</span></button></div>`;
+  }
   function renderDone() {
     if (!B.last) return;
     const { r, body } = B.last, el = $("#done");
+    if (B.last.cancelled) {
+      el.innerHTML = `<div class="done"><h3>${t("cancel.h")}</h3><p>${t("cancel.p", { code: esc(r.code) })}</p>
+        <div class="next"><button type="button" class="btn" data-act="again">${t("btn.again")} <span class="arr" aria-hidden="true">→</span></button></div></div>`;
+      return;
+    }
     if (r.status === "quote") {
       el.innerHTML = `<div class="done"><h3>${t("quote.h")}</h3><p>${t("quote.p", { code: esc(r.code) })}</p>${schedHtml(r.sessions)}
-        <div class="next">${waBtn(t("wa.quote", { name: body.name, code: r.code }), t("quote.wa"))}</div></div>`;
+        <div class="next">${waBtn(t("wa.quote", { name: body.name, code: r.code }), t("quote.wa"))}</div>${doneActions(r)}</div>`;
       return;
     }
     const Bk = C.BANK || {};
@@ -525,9 +568,28 @@
       ${left > 0 ? `<p class="note">${t("done.left", { n: left })}</p>` : ""}
       <div class="next">${proofBtn(r.proofUrl, body, r)}<p>${t("done.after", { email: esc(body.email) })}</p></div>
       ${waLink() ? `<p class="req">${t("done.help")} <a class="link" href="${waLink(t("wa.general"))}" target="_blank" rel="noopener">WhatsApp <span class="arr" aria-hidden="true">→</span></a></p>` : ""}
+      ${doneActions(r)}
     </div>`;
   }
+  function startOver() {
+    B.last = null; picker.clear(); form.reset();
+    $$(".panel .seg").forEach(segIndex);
+    B.pkg = "semi"; B.level = $('input[name="level"]:checked', form).value; $("#f-level").hidden = false;
+    paintWeek(); picker.reset(); paintRule(); goStep(1, true);
+  }
   $("#done").addEventListener("click", async (e) => {
+    const act = e.target.closest("[data-act]");
+    if (act && act.dataset.act === "again") { startOver(); return; }
+    if (act && act.dataset.act === "cancel-booking") {
+      if (!confirm(t("cancel.confirm"))) return;
+      act.disabled = true;
+      try {
+        const r = await api.cancel(B.last.r.code, B.last.body.email);
+        if (!r.ok) { alert(errText(r)); act.disabled = false; return; }
+        B.last.cancelled = true; renderDone(); picker.invalidate(); loadInfo();
+      } catch (err) { alert(t("err.net")); act.disabled = false; }
+      return;
+    }
     const b = e.target.closest(".copy");
     if (!b) return;
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = t("copied"); b.classList.add("ok"); } catch (err) { /* clipboard ditolak */ }
@@ -535,7 +597,7 @@
   });
 
   /* ---------- manage (atur jadwal) ---------- */
-  const M = { code: "", email: "", data: null, picker: null, msg: "" };
+  const M = { code: "", email: "", data: null, picker: null, msg: "", err: "" };
   const mToggle = $("#manage-toggle"), mBody = $("#manage-body");
   function openManage(scroll) {
     mBody.hidden = false; mToggle.setAttribute("aria-expanded", "true"); mToggle.classList.add("open");
@@ -552,7 +614,7 @@
     try {
       const r = await api.manage(M.code, M.email);
       if (!r.ok) { $("#m-err").textContent = errText(r); M.data = null; $("#manage-out").innerHTML = ""; return; }
-      $("#m-err").textContent = ""; M.data = r; M.msg = ""; renderManage();
+      $("#m-err").textContent = ""; M.data = r; M.msg = ""; M.err = ""; renderManage();
     } catch (err) { $("#m-err").textContent = t("err.net"); }
     finally { btn.disabled = false; }
   });
@@ -568,10 +630,12 @@
       <h4>${t("manage.hi", { name: esc(r.name) })}</h4>
       <p class="m-status">${status} ${t("manage.count", { used: r.sessions.length, credits: r.credits })}</p>
       ${r.status === "pending" && r.proofUrl ? `<div class="next">${proofBtn(r.proofUrl, null, r)}</div>` : ""}
+      <p class="err" role="alert">${esc(M.err)}</p>
       <ul class="m-list">${r.sessions.map((s) => `<li><span><b>${esc(dayLong(s.start))}</b> · ${hm(s.start)} WIB${isSeat(s.seat) ? " · " + t("tray.seat", { n: s.seat }) : ""}</span>
         ${live && s.canDrop ? `<button type="button" class="link danger" data-drop="${s.start}">${t("manage.drop")}</button>` : `<small>${s.canDrop ? "" : t("manage.noDrop")}</small>`}</li>`).join("")}</ul>
       ${live && r.package !== "custom" ? (left > 0 ? `<h4 class="m-add">${t("manage.add")}</h4><div id="m-picker"></div>
         <div class="foot"><p class="sum ok">${esc(M.msg)}</p><button type="button" class="btn" id="m-save">${t("manage.save")}</button></div>` : `<p class="note">${t("manage.full")}</p>`) : ""}
+      ${r.status === "pending" || r.status === "verify" || r.status === "quote" ? `<div class="done-actions"><button type="button" class="link danger" data-mcancel="1">${t("btn.cancelBooking")}</button></div>` : ""}
     </div>`;
     if (live && left > 0 && r.package !== "custom") {
       M.picker = Picker($("#m-picker"), { mode: "manage", pkg: () => r.package, level: () => r.level, max: () => r.credits - r.sessions.length,
@@ -592,15 +656,26 @@
     finally { const b = $("#m-save"); if (b) { b.disabled = false; b.textContent = t("manage.save"); } }
   }
   $("#manage-out").addEventListener("click", async (e) => {
+    const mc = e.target.closest("[data-mcancel]");
+    if (mc) {
+      if (!confirm(t("cancel.confirm"))) return;
+      mc.disabled = true;
+      try {
+        const r = await api.cancel(M.code, M.email);
+        if (!r.ok) { M.err = errText(r); renderManage(); return; }
+        M.data = r; M.msg = ""; M.err = ""; renderManage(); picker.invalidate(); loadInfo();
+      } catch (err) { M.err = t("err.net"); renderManage(); }
+      return;
+    }
     const b = e.target.closest("[data-drop]");
     if (!b) return;
     if (!confirm(t("manage.confirmDrop", { date: `${dayLong(b.dataset.drop)}, ${hm(b.dataset.drop)}` }))) return;
     b.disabled = true;
     try {
       const r = await api.drop(M.code, M.email, b.dataset.drop);
-      if (!r.ok) { $("#m-err").textContent = errText(r); b.disabled = false; return; }
-      M.data = r; M.msg = ""; renderManage(); picker.invalidate();
-    } catch (err) { $("#m-err").textContent = t("err.net"); b.disabled = false; }
+      if (!r.ok) { M.err = errText(r); renderManage(); return; }
+      M.data = r; M.msg = ""; M.err = ""; renderManage(); picker.invalidate();
+    } catch (err) { M.err = t("err.net"); renderManage(); }
   });
 
   /* ---------- boot ---------- */
@@ -622,7 +697,7 @@
     applyI18n();
     renderCurriculum(); selectLevel(curLevel);
     paintContacts(); paintPricing(); paintWeek(); paintSum();
-    picker.render(); renderDone(); renderManage();
+    picker.render(); paintRule(); renderDone(); renderManage();
     if (B.step === 2) noteLabels();
   }
 

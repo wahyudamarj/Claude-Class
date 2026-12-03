@@ -54,6 +54,8 @@ const CONFIG = {
   VERIFY_HOURS: 24,                           // kalau bukti sudah masuk tapi belum kamu tandai Valid dalam 24 jam sejak daftar, kursi dilepas
   SEATS: 4,
   SESSIONS: 4,
+  REQUIRE_ALL_SESSIONS: true,                 // peserta wajib memilih semua sesi saat daftar
+  MAX_PER_WEEK: 2,                            // maksimal sesi per minggu (Senin-Minggu) untuk satu peserta
   EARLY_BIRD_QUOTA: 8,
   PRICES: { semi: 250000, semiEarly: 150000, private: 500000, customMin: 750000, customMax: 1000000 },
   MAX_BOOKINGS_PER_EMAIL_PER_DAY: 3,
@@ -102,6 +104,7 @@ function doPost(e) {
     if (b.action === 'manage') return json_(manage_(b));
     if (b.action === 'add') return json_(add_(b));
     if (b.action === 'drop') return json_(drop_(b));
+    if (b.action === 'cancel') return json_(selfCancel_(b));
     return json_({ ok: false, error: 'Aksi tidak dikenal.' });
   } catch (err) {
     return json_({ ok: false, error: String(err.message || err), reason: err.reason || '' });
@@ -110,7 +113,18 @@ function doPost(e) {
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
+function fixFormats_(b) {
+  ['Dibuat', 'Batas bayar', 'Dikonfirmasi'].forEach(function (h) { b.getRange(2, COL[h], 2000, 1).setNumberFormat('dd/MM/yyyy HH:mm'); });
+  ['Harga per sesi', 'Total'].forEach(function (h) { b.getRange(2, COL[h], 2000, 1).setNumberFormat('#,##0'); });
+  b.getRange(2, COL['Jatah sesi'], 2000, 1).setNumberFormat('0');
+}
+
 function ensureSetup_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('FMT_V2') !== '1' && SpreadsheetApp.getActive().getSheetByName(SHEET_BOOKING)) {
+    fixFormats_(sheet_(SHEET_BOOKING)); // perbaikan: kolom Jatah sesi sempat terformat tanggal
+    props.setProperty('FMT_V2', '1');
+  }
   if (SpreadsheetApp.getActive().getSheetByName(SHEET_SEATS)) return;
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
@@ -129,7 +143,7 @@ function info_() {
     rules: {
       start: CONFIG.START_DATE, levelDays: CONFIG.LEVEL_DAYS, weekdayTimes: CONFIG.WEEKDAY_TIMES, weekendTimes: CONFIG.WEEKEND_TIMES,
       afternoon: CONFIG.AFTERNOON_MODE === 'never' ? '' : CONFIG.AFTERNOON_TIME, afternoonMode: CONFIG.AFTERNOON_MODE,
-      privateFirst: CONFIG.PRIVATE_FIRST_START, privateLast: CONFIG.PRIVATE_LAST_START, holdHours: CONFIG.HOLD_HOURS, verifyHours: CONFIG.VERIFY_HOURS,
+      privateFirst: CONFIG.PRIVATE_FIRST_START, privateLast: CONFIG.PRIVATE_LAST_START, holdHours: CONFIG.HOLD_HOURS, verifyHours: CONFIG.VERIFY_HOURS, perWeek: CONFIG.MAX_PER_WEEK,
       seats: CONFIG.SEATS, sessions: CONFIG.SESSIONS, minutes: CONFIG.SESSION_MINUTES, leadHours: CONFIG.MIN_LEAD_HOURS, cancelHours: CONFIG.CANCEL_BEFORE_HOURS,
     },
   };
@@ -286,10 +300,9 @@ function book_(b) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Email-nya belum valid.');
   if (wa.replace(/\D/g, '').length < 9) throw new Error('Nomor WhatsApp-nya belum lengkap.');
   if (pkg === 'custom' && note.length < 5) throw new Error('Ceritakan sedikit topik yang mau dibahas.');
-  const max = pkg === 'custom' ? 1 : CONFIG.SESSIONS;
+  const need = pkg === 'custom' ? 1 : CONFIG.SESSIONS;
   const picks = Array.isArray(b.sessions) ? b.sessions : [];
-  if (picks.length < 1) throw new Error('Pilih minimal satu sesi.');
-  if (picks.length > max) throw new Error('Maksimal ' + max + ' sesi.');
+  if (picks.length < 1 || picks.length > need || (CONFIG.REQUIRE_ALL_SESSIONS && picks.length !== need)) throw reason_('Pilih ' + need + ' jadwal dulu (baru ' + picks.length + ').', 'need');
 
   const lock = LockService.getScriptLock();
   lock.waitLock(25000);
@@ -343,12 +356,27 @@ function validatePicks_(picks, pkg, level, st, existing) {
     } else kursi = pkg === 'private' ? 'Privat' : 'Custom';
     return { start: start, kursi: kursi };
   });
+  checkWeekly_(out.map(function (x) { return x.start; }).concat(existing.map(function (k) { return new Date(k); })));
   if (pkg !== 'semi') {
     const dur = CONFIG.SESSION_MINUTES * 6e4;
     out.sort(function (a, b) { return a.start - b.start; });
     for (let i = 1; i < out.length; i++) if (out[i].start.getTime() < out[i - 1].start.getTime() + dur) throw reason_('Sesi ' + fmt_(out[i].start) + ' bertumpuk dengan sesi lain yang kamu pilih.', 'slot');
   }
   return out;
+}
+
+/** Senin (yyyy-MM-dd) dari minggu tanggal itu, zona WIB. */
+function weekOf_(d) {
+  const ymd = Utilities.formatDate(d, CONFIG.TIMEZONE, 'yyyy-MM-dd'), p = ymd.split('-').map(Number);
+  const t = Date.UTC(p[0], p[1] - 1, p[2]), dow = new Date(t).getUTCDay();
+  return new Date(t - ((dow + 6) % 7) * 864e5).toISOString().slice(0, 10);
+}
+function checkWeekly_(dates) {
+  const n = {};
+  dates.forEach(function (d) { const w = weekOf_(d); n[w] = (n[w] || 0) + 1; });
+  Object.keys(n).forEach(function (w) {
+    if (n[w] > CONFIG.MAX_PER_WEEK) throw reason_('Maksimal ' + CONFIG.MAX_PER_WEEK + ' sesi dalam satu minggu (Senin-Minggu). Minggu yang mulai ' + w + ' sudah ' + n[w] + ' sesi.', 'week');
+  });
 }
 
 function appendSeats_(code, level, name, sessions) {
@@ -421,6 +449,21 @@ function drop_(b) {
     sheet_(SHEET_SEATS).getRange(s.row, SCOL['Status']).setValue(SEAT_OFF);
     if (r.status === ST.PAID) detach_(r, s.start);
   } finally { lock.releaseLock(); }
+  return manageOut_(bookingAt_(r.row));
+}
+
+/** Peserta membatalkan pendaftarannya sendiri (sebelum lunas). Semua kursinya langsung dilepas. */
+function selfCancel_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  let r;
+  try {
+    r = findBooking_(b);
+    if (r.status === ST.PAID) throw reason_('Pendaftaran yang sudah lunas tidak bisa dibatalkan dari sini. Chat kami lewat WhatsApp, ya.', 'paid');
+    if (!active_(r)) throw new Error('Pendaftaran ini sudah tidak aktif.');
+    cancelRow_(r.row);
+  } finally { lock.releaseLock(); }
+  try { sendMail_(ownerEmail_(), '[Dibatalkan peserta] ' + r.code + ' · ' + r.nama, '<p>' + esc_(r.nama) + ' membatalkan pendaftaran ' + r.code + ' sebelum bayar. Kursinya sudah dilepas otomatis.</p>'); } catch (err) { console.error(err); }
   return manageOut_(bookingAt_(r.row));
 }
 
@@ -542,7 +585,7 @@ function setup() {
   b.getRange(1, 1, 1, BOOKING_HEADERS.length).setFontWeight('bold');
   b.getRange(2, COL['Status'], 2000, 1).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList([ST.WAIT, ST.VERIFY, ST.PAID, ST.CANCEL, ST.EXPIRED, ST.QUOTE], true).build());
-  ['Dibuat', 'Batas bayar', 'Dikonfirmasi'].forEach(function (h) { b.getRange(2, COL[h], 2000, 1).setNumberFormat('dd/MM/yyyy HH:mm'); });
+  fixFormats_(b);
 
   const s = sheet_(SHEET_SEATS, true);
   if (s.getLastRow() === 0) s.appendRow(SEAT_HEADERS);
@@ -874,8 +917,8 @@ function rowObj_(v, row) {
   return {
     row: row, code: String(g('Kode') || '').trim(), created: g('Dibuat') instanceof Date ? g('Dibuat') : new Date(0), status: String(g('Status')), paket: String(g('Paket')),
     level: String(g('Level')), nama: String(g('Nama')), email: String(g('Email')).trim().toLowerCase(), wa: String(g('WhatsApp')), note: String(g('Catatan')),
-    early: g('Early-bird') === true || String(g('Early-bird')).toUpperCase() === 'TRUE', total: Number(g('Total')) || 0, deadline: g('Batas bayar'),
-    credits: Number(g('Jatah sesi')) || CONFIG.SESSIONS, confirmed: !!g('Dikonfirmasi'),
+    early: g('Early-bird') === true || String(g('Early-bird')).toUpperCase() === 'TRUE', total: num_(g('Total')), deadline: g('Batas bayar'),
+    credits: num_(g('Jatah sesi')) > 0 ? num_(g('Jatah sesi')) : CONFIG.SESSIONS, confirmed: !!g('Dikonfirmasi'),
   };
 }
 
@@ -899,6 +942,8 @@ function newCode_(rows) {
   do { c = 'CL-'; for (let i = 0; i < 4; i++) c += chars.charAt(Math.floor(Math.random() * chars.length)); } while (used[c]);
   return c;
 }
+/** Angka dari sel; sel yang terformat tanggal tidak dianggap angka. */
+function num_(v) { if (v instanceof Date) return 0; const n = Number(v); return isNaN(n) ? 0 : n; }
 function reason_(msg, reason) { const e = new Error(msg); e.reason = reason; return e; }
 function clean_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max); }
 function keyOf_(map, label) { for (const k in map) if (map[k] === label) return k; return ''; }

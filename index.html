@@ -114,6 +114,7 @@
       <p class="demo" id="demo" hidden data-i18n="demo"></p>
 
       <div class="step" data-step="1">
+        <p class="rule" id="rule" aria-live="polite"></p>
         <div class="choose">
           <div class="field">
             <span class="lbl" id="lbl-pkg" data-i18n="lbl.pkg">Paket</span>
@@ -136,7 +137,8 @@
           <div class="week" id="week" aria-live="polite"></div>
         </div>
         <div id="picker"></div>
-        <div class="foot">
+        <div class="foot sticky">
+          <button class="back" type="button" id="reset1" hidden><span aria-hidden="true">↺</span> <span data-i18n="btn.reset">Ulangi pilihan</span></button>
           <p class="sum" id="sum"></p>
           <button class="btn" type="button" id="next1"><span data-i18n="btn.next">Lanjut</span> <span class="arr" aria-hidden="true">→</span></button>
         </div>
