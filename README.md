@@ -116,6 +116,8 @@ Folder ini sudah tersambung ke repo **wahyudamarj/Claude-Class**. Jangan pakai *
 
 Update berikutnya: GitHub Desktop → Commit → **Push origin**.
 
+Setiap kali mengubah `app.js`, `i18n.js`, `styles.css`, `config.js`, atau `hero3d.js`, ganti juga angka `?v=...` di `index.html` (misalnya `?v=20261210`). Kalau tidak, browser pengunjung bisa tetap memakai file lama.
+
 ### Netlify
 Drag folder `claude-class` ke https://app.netlify.com/drop. Kalau pakai Netlify, ganti `SITE_URL` di `Code.gs` dengan URL Netlify-nya.
 
