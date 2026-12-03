@@ -452,7 +452,7 @@
         const n = i + 1, ok = free.includes(n), hd = !ok && held.has(n), me = S.sel && S.sel.batch === b.id && S.sel.seat === n;
         const cls = `chair${!ok ? (hd ? " held" : " taken") : ""}${me ? " mine" : ""}${me && S.pop === b.id + n ? " pop" : ""}${!me && S.off === b.id + n ? " off" : ""}`;
         return `<button type="button" class="${cls}" data-bseat="${n}" data-b="${b.id}" data-f="bseat-${b.id}-${n}"${ok ? "" : " disabled"}
-          aria-pressed="${!!me}" aria-label="${esc(t(hd ? "seat.ariaHeld" : ok ? "seat.aria" : "seat.ariaTaken", { n }))}" style="--k:${i}"><span class="sh"></span><span class="bk"></span><span class="st"><b>${n}</b></span></button>`;
+          aria-pressed="${!!me}" aria-label="${esc(t(hd ? "seat.ariaHeld" : ok ? "seat.aria" : "seat.ariaTaken", { n }))}" style="--k:${i}"><span class="sh"></span><span class="bk"></span><span class="st"><b>${n}</b></span><span class="num">${n}</span></button>`;
       }).join("");
     }
     function card(b, list) {
@@ -464,11 +464,11 @@
       const sess = b.sessions.map((x) => `<li class="${mode() === "trial" && x.n > 1 ? "dim" : ""}"><span class="n">${x.n}</span><span><b>${esc(t(`${PFX[b.level]}.s${x.n}.h`))}</b><small>${esc(dayShort(x.start))}, ${hm(x.start)} WIB${mode() === "trial" && x.n > 1 ? " · " + t("bt.later") : ""}</small></span></li>`).join("");
       let body = "";
       if (open) {
-        body = `<div class="bt-body"><ol class="bt-sess">${sess}</ol>`;
+        body = `<div class="bt-body${ok ? "" : " one"}"><div class="bt-left"><p class="seatmap-h">${t("bt.schedule")}</p><ol class="bt-sess">${sess}</ol></div>`;
         if (ok) body += `<div class="seatmap"><p class="seatmap-h">${t("seat.pick")}</p>
-          <div class="theater${chosen && S.sel.seat ? " lit" : ""}${S.enter === b.id ? " enter" : ""}"><span class="beam" aria-hidden="true"></span><div class="screen" aria-hidden="true"></div><p class="screen-lbl">${t("seat.desk")}</p>
-            <div class="floor"><div class="row">${seatsHtml(b)}</div></div></div>
-          <p class="seat-hint" aria-live="polite">${chosen && S.sel.seat ? t("seat.again") : ""}</p>
+          <div class="th3d${S.enter === b.id ? " enter" : ""}" data-th="${b.id}"><div class="row">${seatsHtml(b)}</div></div>
+          <div class="trainer" aria-hidden="true"><i></i><span>${t("seat.desk")}</span></div>
+          <p class="seat-hint" aria-live="polite">${chosen && S.sel.seat ? t("seat.again") : t("seat.tap")}</p>
           <p class="legend"><span><i></i>${t("seat.open")}</span><span><i class="h"></i>${t("seat.held")}</span><span><i class="t"></i>${t("seat.taken")}</span><span><i class="m"></i>${t("seat.mine")}</span></p></div>`;
         else {
           const nx = b.next ? list.find((x) => x.id === b.next.id) : null;
@@ -486,6 +486,17 @@
           <span class="chev" aria-hidden="true"></span>
         </button>${body}</article>`;
     }
+    function mount3d() {
+      const host = root.querySelector(".th3d");
+      if (!host || !window.Theater3D) return;
+      const list = S.cache[level()], b = Array.isArray(list) ? list.find((x) => x.id === host.dataset.th) : null;
+      if (!b) return;
+      const free = freeSeats(b), s1 = b.sessions[0];
+      const held = mode() === "trial" ? s1.held : [...new Set(b.sessions.flatMap((x) => x.held))];
+      const taken = Array.from({ length: b.seats }, (_, i) => i + 1).filter((n) => !free.includes(n));
+      window.Theater3D.mount(host, { batch: b.id, seats: b.seats, taken, held, mine: S.sel && S.sel.batch === b.id ? S.sel.seat || null : null });
+    }
+    document.addEventListener("theater3d-ready", () => mount3d());
     function render() {
       const list = S.cache[level()];
       if (Array.isArray(list) && S.open === undefined) { const f = list.find(avail); S.open = f ? f.id : null; if (S.enter === "auto") S.enter = S.open; }
@@ -497,6 +508,7 @@
       const focusKey = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.f : null;
       root.innerHTML = html + `<p class="err" role="alert">${esc(S.err)}</p>`;
       S.pop = S.off = S.enter = null;
+      mount3d();
       if (focusKey) { const el = root.querySelector(`[data-f="${CSS.escape(focusKey)}"]`); if (el) el.focus({ preventScroll: true }); }
       if (!list && !S.loading[level()]) load();
     }

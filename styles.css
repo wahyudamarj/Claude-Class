@@ -612,4 +612,42 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#C4553C}
 @media (prefers-reduced-motion:no-preference){ .rule b.pass.fresh{animation:passIn 560ms var(--ease-out)} }
 @keyframes passIn{from{opacity:0;transform:translateX(18px) rotate(3deg)}to{opacity:1;transform:none}}
 @media (max-width:640px){ .chair{width:60px;height:64px} .chair .bk{height:34px} .chair .st{height:30px} .row{gap:8px} .floor{padding:20px 12px 28px} .rule b.pass{margin-left:0} }
+
+/* ===== kartu batch: jadwal kiri, bioskop kanan ===== */
+.bt-body{grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:6px 30px;align-items:start;padding:18px 18px 20px}
+.bt-body.one{grid-template-columns:1fr}
+.bt-body.one .bt-full{grid-column:1/-1}
+.bt-left{display:grid;gap:6px;align-content:start}
+.bt-left .bt-sess{padding:4px 0 0;gap:0}
+.bt-sess li{position:relative;padding:10px 0 12px}
+.bt-sess li:not(:last-child)::after{content:"";position:absolute;left:12.5px;top:38px;bottom:-4px;width:1px;background:var(--line-hi)}
+.bt-sess b{font-size:16px;letter-spacing:-.01em}
+.bt-body .seatmap{display:grid;gap:8px;justify-items:stretch;border-top:0;padding:0}
+.bt-body .seatmap-h{margin-top:0}
+.th3d{position:relative;height:270px;border-radius:18px;overflow:hidden;
+  background:radial-gradient(120% 70% at 50% 110%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 70%),linear-gradient(180deg,color-mix(in srgb,var(--bg-2) 70%,transparent),transparent);
+  border:1px solid var(--line)}
+.th3d .th3d-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.th3d .row{position:absolute;inset:0;display:flex;gap:12px;justify-content:center;align-items:center}
+.th3d.is3d .row{display:block}
+.th3d.is3d .chair{position:absolute;width:auto;height:auto;transform:none;animation:none;border-radius:16px;background:transparent;cursor:pointer}
+.th3d.is3d .chair:disabled{cursor:not-allowed}
+.th3d.is3d .chair::before,.th3d.is3d .chair::after,.th3d.is3d .chair .bk,.th3d.is3d .chair .st,.th3d.is3d .chair .sh{display:none}
+.chair .num{display:none}
+.th3d.is3d .chair .num{display:grid;place-items:center;position:absolute;left:50%;top:-6px;transform:translateX(-50%);min-width:26px;height:22px;padding:0 7px;border-radius:999px;
+  font-family:"JetBrains Mono",monospace;font-size:11.5px;font-weight:500;color:var(--accent-ink);background:color-mix(in srgb,var(--board-hi) 92%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);
+  box-shadow:0 4px 12px -6px rgba(0,0,0,.25);transition:transform 260ms var(--ease-out),background-color 220ms ease,color 220ms ease}
+.th3d.is3d .chair.taken .num{color:var(--muted);border-color:var(--line-hi)}
+.th3d.is3d .chair.held .num{color:var(--amber);border-style:dashed;border-color:var(--amber)}
+.th3d.is3d .chair.mine .num{background:var(--amber);color:#1c1405;border-color:var(--amber);transform:translateX(-50%) translateY(-4px)}
+.th3d.is3d .chair:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (hover:hover) and (pointer:fine){ .th3d.is3d .chair:not(:disabled):not(.mine):hover .num{transform:translateX(-50%) translateY(-3px)} }
+.trainer{display:grid;justify-items:center;gap:4px;margin-top:-2px}
+.trainer i{width:min(300px,70%);height:6px;border-radius:0 0 50% 50%/0 0 100% 100%;background:linear-gradient(90deg,transparent,var(--accent),transparent);box-shadow:0 -8px 20px -6px color-mix(in srgb,var(--accent) 50%,transparent)}
+.trainer span{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--muted)}
+.bt-body .seat-hint{margin-top:2px}
+@media (prefers-reduced-motion:no-preference){ .th3d .th3d-canvas{animation:fadeIn 500ms var(--ease-out)} }
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@media (max-width:820px){ .bt-body{grid-template-columns:1fr} .th3d{height:230px} }
+@media (max-width:640px){ .bt-body{padding:14px 14px 16px} .th3d{height:210px} }
 @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} *{transition-duration:1ms!important;animation-duration:1ms!important;animation-delay:0ms!important} }

@@ -48,10 +48,10 @@ const CONFIG = {
   MIN_RUN: 2,                                 // batch jalan kalau minimal 2 peserta paket
   GO_NOGO_HOURS: 48,                          // H-2 sebelum Sesi 1: cek jumlah peserta
   TRIAL_CLOSE_HOURS: 24,                      // pendaftaran sesi coba ditutup H-1
-  SESSION_TITLES: {
-    beginner: ['Kenalan sama Claude', 'Prompt yang jelas', 'File dan riset', 'Projects dan Artifacts'],
-    mid: ['Prompt yang bisa dipakai ulang', 'Analisis data', 'Connectors', 'Skills'],
-    advanced: ['Claude Code', 'MCP, Skills, dan subagent', 'Claude API', 'Agent'],
+  SESSION_TITLES: {                           // judul sesi (bahasa Inggris), dipakai di email dan judul event Calendar
+    beginner: ['Getting to know Claude', 'Clear prompts', 'Files and research', 'Projects and Artifacts'],
+    mid: ['Prompts you can reuse', 'Data analysis', 'Connectors', 'Skills'],
+    advanced: ['Claude Code', 'MCP, Skills, and subagents', 'Claude API', 'Agents'],
   },
   // Privat & custom: bebas pilih jam di rentang ini, tiap 30 menit, kecuali jam kelas semi-privat
   PRIVATE_FIRST_START: '07:00',
