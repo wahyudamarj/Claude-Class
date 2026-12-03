@@ -1,0 +1,633 @@
+/* Kelas Claude · Skillactiv. Vanilla JS, tanpa build step. Teks ada di i18n.js, data kontak di config.js. */
+(function () {
+  "use strict";
+  const C = window.CLASS_CONFIG || {};
+  const D = window.I18N || { id: {}, en: {} };
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+  const TZ = "Asia/Jakarta";
+  const LIVE = !!(C.APPS_SCRIPT_URL && /^https:\/\//.test(C.APPS_SCRIPT_URL));
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const LEVELS = ["beginner", "mid", "advanced"];
+  const SESSIONS = C.SESSIONS || 4;
+  let LANG = document.documentElement.lang === "en" ? "en" : "id";
+  let PRICES = Object.assign({ semi: 250000, semiEarly: 150000, private: 500000, customMin: 750000, customMax: 1000000 }, C.PRICES || {});
+  let RULES = {
+    start: "2026-12-14", seats: 4, sessions: SESSIONS, leadHours: 24,
+    levelDays: { 0: LEVELS, 1: ["beginner"], 2: ["mid"], 3: ["beginner"], 4: ["mid"], 5: ["advanced"], 6: LEVELS },
+    weekdayTimes: ["09:00", "19:30"], weekendTimes: ["09:00", "13:00", "15:30"], afternoon: "15:00", privateFirst: "07:00", privateLast: "20:30",
+  };
+
+  /* ---------- helpers ---------- */
+  const t = (k, v) => {
+    let s = (D[LANG] && D[LANG][k]) != null ? D[LANG][k] : D.id[k] != null ? D.id[k] : k;
+    if (v) s = s.replace(/\{(\w+)\}/g, (_, n) => (v[n] != null ? v[n] : ""));
+    return s;
+  };
+  const rp = (n) => "Rp" + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const rpShort = (n) => (n >= 1e6 ? "Rp" + (n / 1e6).toString().replace(".", ",") + (LANG === "en" ? "m" : "jt") : "Rp" + Math.round(n / 1e3) + (LANG === "en" ? "k" : "rb"));
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const loc = () => (LANG === "en" ? "en-GB" : "id-ID");
+  const fmt = (d, o) => new Intl.DateTimeFormat(loc(), Object.assign({ timeZone: TZ }, o)).format(new Date(d));
+  const dayLong = (d) => fmt(d, { weekday: "long", day: "numeric", month: "long" });
+  const dayShort = (d) => fmt(d, { weekday: "short", day: "numeric", month: "short" });
+  const hm = (d) => { const p = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(d)); return LANG === "en" ? p : p.replace(":", "."); };
+  const hmStr = (s) => (LANG === "en" ? s : s.replace(":", "."));
+  const ymdOf = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(d));
+  const ymOf = (d) => ymdOf(d).slice(0, 7);
+  const addYm = (ym, n) => { const [y, m] = ym.split("-").map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0"); };
+  const wib = (ymd, time) => new Date(ymd + "T" + time + ":00+07:00");
+  const isSeat = (v) => /^\d+$/.test(String(v));
+  const waNumber = String(C.WHATSAPP || "").replace(/[^\d]/g, "");
+  const waLink = (text) => (waNumber.length > 8 ? `https://wa.me/${waNumber}${text ? "?text=" + encodeURIComponent(text) : ""}` : null);
+  const scrollTo = (el) => el.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+
+  /* ---------- i18n ---------- */
+  function applyI18n() {
+    document.documentElement.lang = LANG;
+    document.title = t("meta.title");
+    $$("[data-i18n]").forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+    $$("[data-i18n-attr]").forEach((el) => el.dataset.i18nAttr.split(";").forEach((pair) => { const [a, k] = pair.split(":"); el.setAttribute(a, t(k)); }));
+    const lg = $("#lang");
+    lg.dataset.l = LANG;
+    $$("button", lg).forEach((b) => b.setAttribute("aria-pressed", b.dataset.l === LANG));
+    setThemeLabel();
+  }
+  $("#lang").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-l]");
+    if (!b || b.dataset.l === LANG) return;
+    LANG = b.dataset.l;
+    try { localStorage.setItem("kc-lang", LANG); } catch (err) {}
+    refreshAll();
+  });
+
+  /* ---------- theme ---------- */
+  const themeBtn = $("#theme");
+  function setThemeLabel() {
+    const dark = document.documentElement.dataset.theme === "dark";
+    themeBtn.setAttribute("aria-label", t(dark ? "theme.toLight" : "theme.toDark"));
+    $('meta[name="theme-color"]').setAttribute("content", dark ? "#0A1110" : "#EEEBE4");
+  }
+  themeBtn.addEventListener("click", () => {
+    const th = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = th;
+    try { localStorage.setItem("kc-theme", th); } catch (e) {}
+    setThemeLabel();
+  });
+
+  /* ---------- header + reveal ---------- */
+  const hdr = $("#hdr");
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => hdr.classList.toggle("on", !e.isIntersecting)).observe($("#top-sentinel"));
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.1, rootMargin: "0px 0px -6% 0px" });
+    $$(".rv").forEach((el) => io.observe(el));
+  } else { hdr.classList.add("on"); $$(".rv").forEach((el) => el.classList.add("in")); }
+
+  /* ---------- contacts ---------- */
+  function paintContacts() {
+    const wf = $("#wa-foot"), wo = $("#wa-offline");
+    if (waLink()) { wf.href = waLink(t("wa.general")); wo.href = waLink(t("wa.offline")); } else { wf.hidden = true; wo.hidden = true; }
+    const email = C.EMAIL || "skillactiv@gmail.com";
+    $("#mail-foot").href = "mailto:" + email; $("#mail-foot").textContent = email;
+    $("#mail-offline").href = "mailto:" + email + "?subject=" + encodeURIComponent(t("mail.offline"));
+    if (C.PORTFOLIO_URL) $("#portfolio").href = C.PORTFOLIO_URL;
+  }
+
+  /* ---------- curriculum ---------- */
+  const PFX = { beginner: "b", mid: "m", advanced: "a" };
+  let curLevel = "beginner";
+  function renderCurriculum() {
+    $("#levels").innerHTML = LEVELS.map((lv) => {
+      const p = PFX[lv];
+      return `<article class="level" id="lv-${lv}" role="tabpanel" aria-labelledby="tab-${lv}" data-level="${lv}"${lv === curLevel ? "" : " hidden"}>
+        <div class="who"><h3>${t("who.h")}</h3><ul>${[1, 2, 3].map((i) => `<li>${t(`${p}.who${i}`)}</li>`).join("")}</ul>
+          <p class="take"><span>${t("take.h")}</span>${t(`${p}.take`)}</p></div>
+        <ol class="sessions">${[1, 2, 3, 4].map((i) => `<li><h4>${t(`${p}.s${i}.h`)}</h4><p>${t(`${p}.s${i}.p`)}</p><p class="do">${t(`${p}.s${i}.do`)}</p></li>`).join("")}</ol>
+      </article>`;
+    }).join("");
+  }
+  const tabs = $("#lvtabs"), tabBtns = $$('[role="tab"]', tabs);
+  function selectLevel(level, focus) {
+    const i = LEVELS.indexOf(level);
+    if (i < 0) return;
+    curLevel = level;
+    tabs.style.setProperty("--i", i);
+    tabBtns.forEach((b, j) => { b.setAttribute("aria-selected", j === i); b.tabIndex = j === i ? 0 : -1; });
+    $$(".level").forEach((p) => {
+      const on = p.dataset.level === level;
+      if (on && p.hidden) {
+        p.hidden = false;
+        [...$$(".who > *", p), ...$$(".sessions li", p)].forEach((el, k) => el.style.setProperty("--k", k));
+        p.classList.remove("enter"); void p.offsetWidth; p.classList.add("enter");
+      } else if (!on) p.hidden = true;
+    });
+    if (focus) tabBtns[i].focus();
+  }
+  tabBtns.forEach((b, i) => {
+    b.addEventListener("click", () => { selectLevel(b.dataset.level); setRadio("level", b.dataset.level); });
+    b.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      selectLevel(LEVELS[(i + d + 3) % 3], true);
+    });
+  });
+
+  /* ---------- API ---------- */
+  const api = LIVE ? liveApi() : demoApi();
+  function liveApi() {
+    const timed = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(t("err.net"))), ms))]);
+    const get = async (params) => {
+      const u = new URL(C.APPS_SCRIPT_URL);
+      Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+      return (await timed(fetch(u.toString()), 30000)).json();
+    };
+    const post = async (body) => (await timed(fetch(C.APPS_SCRIPT_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) }), 60000)).json();
+    return {
+      info: () => get({ action: "info" }),
+      month: (ym, pkg, level) => get({ action: "month", ym, package: pkg, level: level || "" }),
+      book: (b) => post(Object.assign({ action: "book" }, b)),
+      manage: (code, email) => post({ action: "manage", code, email }),
+      add: (code, email, sessions) => post({ action: "add", code, email, sessions }),
+      drop: (code, email, start) => post({ action: "drop", code, email, start }),
+    };
+  }
+  function demoApi() {
+    // Contoh lokal kalau APPS_SCRIPT_URL kosong. Kursi terisi dibuat acak supaya tampilan bisa dicoba.
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const hash = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+    return {
+      info: async () => { await wait(250); return { ok: true, demo: true, earlyBird: { quota: 8, used: 0, left: 8 }, prices: PRICES, rules: RULES }; },
+      month: async (ym, pkg, level) => {
+        await wait(350);
+        const [y, m] = ym.split("-").map(Number), n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        const min = Math.max(Date.now() + RULES.leadHours * 36e5, wib(RULES.start, "00:00").getTime());
+        const days = [];
+        for (let d = 1; d <= n; d++) {
+          const ymd = `${ym}-${String(d).padStart(2, "0")}`, dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+          if (pkg === "semi" && !(RULES.levelDays[dow] || []).includes(level)) continue;
+          const semiT = dow === 0 || dow === 6 ? RULES.weekendTimes : RULES.weekdayTimes;
+          const mins = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3));
+          const flex = [];
+          for (let mm = mins(RULES.privateFirst); mm <= mins(RULES.privateLast); mm += 30) if (!semiT.some((x) => Math.abs(mins(x) - mm) < 105)) flex.push(String(Math.floor(mm / 60)).padStart(2, "0") + ":" + String(mm % 60).padStart(2, "0"));
+          const times = pkg === "semi" ? semiT : flex;
+          const slots = times.map((tm) => {
+            const s = wib(ymd, tm);
+            if (s.getTime() < min) return null;
+            const h = hash(ymd + tm + level), taken = pkg === "semi" ? [1, 2, 3, 4].filter((k) => (h >> k) % 3 === 0) : [];
+            if (pkg !== "semi" && h % 4 === 0) return null;
+            return { start: s.toISOString(), time: tm, level, taken, seats: pkg === "semi" ? 4 : 1, open: taken.length < 4 };
+          }).filter(Boolean);
+          if (slots.length) days.push({ date: ymd, slots });
+        }
+        return { ok: true, ym, days };
+      },
+      book: async (b) => {
+        await wait(600);
+        const code = "DEMO-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+        if (b.package === "custom") return { ok: true, code, status: "quote", package: "custom", sessions: b.sessions, credits: 1 };
+        const per = b.package === "semi" ? PRICES.semiEarly : PRICES.private;
+        return { ok: true, code, status: "pending", package: b.package, level: b.level, earlyBird: b.package === "semi", perSession: per, total: per * SESSIONS,
+          deadline: new Date(Date.now() + 864e5).toISOString(), credits: SESSIONS, sessions: b.sessions };
+      },
+      manage: async () => ({ ok: false, error: "Demo", reason: "auth" }),
+      add: async () => ({ ok: false, error: "Demo" }),
+      drop: async () => ({ ok: false, error: "Demo" }),
+    };
+  }
+  const errText = (r) => (r && r.reason === "slot" ? (LANG === "id" && r.error ? r.error : t("err.slot")) : r && r.reason === "auth" ? t("manage.auth") : (r && r.error) || t("err.net"));
+
+  /* ---------- pricing + early-bird ---------- */
+  let INFO = null;
+  function paintPricing() {
+    const known = !!(INFO && !INFO.failed);
+    const q = known ? INFO.earlyBird.quota : C.EARLY_BIRD_QUOTA || 8;
+    const left = known ? INFO.earlyBird.left : q;
+    const open = left > 0;
+    $("#p-semi").textContent = rp(open ? PRICES.semiEarly : PRICES.semi);
+    const old = $("#p-semi-old"); old.textContent = rp(PRICES.semi); old.hidden = !open;
+    $("#p-private").textContent = rp(PRICES.private);
+    $("#p-custom").textContent = `${rpShort(PRICES.customMin)}-${rpShort(PRICES.customMax).replace("Rp", "")}`;
+    $("#t-semi").textContent = open ? t("semi.totalEarly", { total: rp(PRICES.semiEarly * SESSIONS), normal: rp(PRICES.semi) }) : t("semi.total", { total: rp(PRICES.semi * SESSIONS) });
+    $("#t-private").textContent = t("priv.total", { total: rp(PRICES.private * SESSIONS) });
+    $("#seats-text").innerHTML = !known ? t("early.unknown", { q }) : open ? t("early.left", { left, q, normal: rp(PRICES.semi) }) : t("early.gone");
+    const ticks = $("#ticks");
+    if (known) {
+      const used = q - left;
+      ticks.innerHTML = Array.from({ length: q }, (_, k) => `<i class="${k < used ? "taken" : ""}" style="--k:${k}"></i>`).join("");
+      if (!ticks.dataset.popped) { ticks.dataset.popped = 1; ticks.classList.add("pop"); }
+    }
+  }
+  const earlyOpen = () => !(INFO && !INFO.failed && INFO.earlyBird.left <= 0);
+
+  /* ---------- booking state ---------- */
+  const form = $("#bk");
+  const B = { step: 1, pkg: "semi", level: "beginner", last: null };
+  function setRadio(name, value) {
+    const r = $(`input[name="${name}"][value="${value}"]`, form);
+    if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  function segIndex(seg) { seg.style.setProperty("--i", Math.max(0, $$("input", seg).findIndex((x) => x.checked))); }
+  $$(".panel .seg").forEach((seg) => { segIndex(seg); seg.addEventListener("change", () => segIndex(seg)); });
+
+  function paintWeek() {
+    const wd = RULES.weekdayTimes.map(hmStr).join(" & "), we = RULES.weekendTimes.map(hmStr).join(", ");
+    if (B.pkg !== "semi") { $("#week").innerHTML = `<p class="week-times">${t("week.private", { from: hmStr(RULES.privateFirst), to: hmStr(RULES.privateLast) })}</p>`; return; }
+    $("#week").innerHTML = `<ul class="week-list">${LEVELS.map((lv) => `<li class="${lv === B.level ? "on" : ""}"><b>${t("lv." + lv)}</b><span>${t("week." + lv)}</span></li>`).join("")}</ul>
+      <p class="week-times">${t("week.times", { wd, pm: hmStr(RULES.afternoon || "15:00"), we })}</p>`;
+  }
+
+  /* ---------- picker: calendar + seats ---------- */
+  function Picker(root, opts) {
+    const S = { ym: null, cache: {}, loading: {}, day: null, open: null, anim: null, picks: [], err: "", dir: 0 };
+    const pkg = () => opts.pkg(), level = () => (pkg() === "custom" ? "" : opts.level());
+    const max = () => opts.max();
+    const existing = () => (opts.existing ? opts.existing() : []);
+    const minYm = () => { const now = ymOf(new Date()); return RULES.start.slice(0, 7) > now ? RULES.start.slice(0, 7) : now; };
+    const key = () => `${pkg()}|${level()}|${S.ym}`;
+    S.ym = minYm();
+
+    async function load(ym) {
+      const k = `${pkg()}|${level()}|${ym}`;
+      if (S.cache[k] || S.loading[k]) return;
+      S.loading[k] = true;
+      try {
+        const r = await api.month(ym, pkg(), level());
+        if (!r.ok) throw new Error(r.error);
+        S.cache[k] = r;
+      } catch (e) { S.cache[k] = { error: true }; }
+      S.loading[k] = false;
+      if (k === key()) { autoDay(); render(); }
+    }
+    function autoDay() {
+      const data = S.cache[key()];
+      if (!data || data.error) return;
+      if (S.day && data.days.some((d) => d.date === S.day)) return;
+      const ex = existing();
+      const d = data.days.find((x) => x.slots.some((s) => s.open && !ex.includes(new Date(s.start).getTime()))) || data.days[0];
+      S.day = d ? d.date : null;
+      S.open = null;
+    }
+    const pickOf = (start) => S.picks.find((p) => p.start === start);
+
+    function slotHtml(s) {
+      const mine = pickOf(s.start), done = existing().includes(new Date(s.start).getTime());
+      const extra = s.extra ? `<span class="tag">${t("slot.extra")}</span>` : "";
+      if (pkg() !== "semi") {
+        return `<div class="slot"><div class="slot-row static"><span class="slot-time">${hm(s.start)}</span><span class="slot-meta"><small>${done ? t("slot.already") : t("slot.solo")}</small></span>
+          ${done ? "" : `<button type="button" class="grab${mine ? " on" : ""}" data-take="${s.start}" data-f="take-${s.start}" aria-pressed="${!!mine}">${mine ? "✓ " + t("slot.picked") : t("slot.take")}</button>`}</div></div>`;
+      }
+      const taken = s.taken.length, open = s.open && !done;
+      const held = s.held || [];
+      const bar = Array.from({ length: s.seats }, (_, i) => `<i class="${held.includes(i + 1) ? "h" : s.taken.includes(i + 1) ? "t" : mine && Number(mine.seat) === i + 1 ? "m" : ""}"></i>`).join("");
+      const isOpen = S.open === s.start && open;
+      const seats = Array.from({ length: s.seats }, (_, i) => {
+        const n = i + 1, tk = s.taken.includes(n), hd = held.includes(n), me = mine && Number(mine.seat) === n;
+        return `<button type="button" class="seat${tk ? (hd ? " held" : " taken") : ""}${me ? " mine" : ""}" data-seat="${n}" data-start="${s.start}" data-f="seat-${s.start}-${n}"${tk ? " disabled" : ""}
+          aria-pressed="${!!me}" aria-label="${esc(t(hd ? "seat.ariaHeld" : tk ? "seat.ariaTaken" : "seat.aria", { n }))}" style="--k:${i}"><span>${n}</span></button>`;
+      }).join("");
+      return `<div class="slot${open ? "" : " is-full"}${isOpen ? " expanded" : ""}${isOpen && S.anim === s.start ? " anim" : ""}">
+        <button type="button" class="slot-row" data-slot="${s.start}" data-f="slot-${s.start}" aria-expanded="${isOpen}"${open ? "" : " disabled"}>
+          <span class="slot-time">${hm(s.start)}</span>
+          <span class="slot-meta"><span class="seatbar" aria-hidden="true">${bar}</span><small>${done ? t("slot.already") : open ? t("slot.taken", { n: taken, max: s.seats }) : t("slot.full")}</small></span>
+          ${extra}${mine ? `<span class="tag mine">${t("slot.yours", { n: mine.seat })}</span>` : open ? '<span class="chev" aria-hidden="true"></span>' : ""}
+        </button>
+        ${isOpen ? `<div class="seatmap"><p class="seatmap-h">${t("seat.pick")}</p><div class="desk">${t("seat.desk")}</div><div class="seats">${seats}</div>
+          <p class="legend"><span><i></i>${t("seat.open")}</span><span><i class="h"></i>${t("seat.held")}</span><span><i class="t"></i>${t("seat.taken")}</span><span><i class="m"></i>${t("seat.mine")}</span></p></div>` : ""}
+      </div>`;
+    }
+
+    function render() {
+      const data = S.cache[key()], loading = S.loading[key()];
+      const [y, m] = S.ym.split("-").map(Number);
+      const first = new Date(Date.UTC(y, m - 1, 1, 12));
+      const nDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const offset = (first.getUTCDay() + 6) % 7;
+      const today = ymdOf(new Date());
+      const dows = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(loc(), { weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + i, 12))));
+      let cells = "";
+      for (let i = 0; i < offset; i++) cells += '<span class="d pad"></span>';
+      for (let d = 1; d <= nDays; d++) {
+        const date = `${S.ym}-${String(d).padStart(2, "0")}`;
+        const info = data && data.days ? data.days.find((x) => x.date === date) : null;
+        const anyOpen = info && info.slots.some((s) => s.open);
+        const picked = S.picks.some((p) => ymdOf(p.start) === date);
+        const dots = !info ? "" : pkg() !== "semi" ? '<span class="dots"><b></b></span>' : `<span class="dots">${info.slots.map((s) => `<b class="${s.open ? (s.taken.length ? "some" : "") : "full"}"></b>`).join("")}</span>`;
+        cells += `<button type="button" class="d${info ? " has" : ""}${info && !anyOpen ? " full" : ""}${date === S.day ? " sel" : ""}${picked ? " picked" : ""}${date === today ? " today" : ""}"
+          data-day="${date}" data-f="day-${date}" ${info ? "" : "disabled"} aria-pressed="${date === S.day}" aria-label="${esc(dayLong(date + "T12:00:00+07:00"))}"><span class="n">${d}</span>${dots}</button>`;
+      }
+      let dayHtml;
+      if (!data || loading) dayHtml = `<p class="day-msg">${t("cal.loading")}</p>`;
+      else if (data.error) dayHtml = `<p class="day-msg">${t("cal.error")} <button type="button" class="link" data-act="retry">${t("cal.retry")}</button></p>`;
+      else if (!data.days.length) dayHtml = `<p class="day-msg">${t("cal.empty")} <button type="button" class="link" data-act="next">${t("cal.nextMonth")} →</button></p>`;
+      else if (!S.day) dayHtml = `<p class="day-msg">${t("cal.pickDay")}</p>`;
+      else {
+        const info = data.days.find((x) => x.date === S.day);
+        const head = `<h4 class="day-h">${esc(dayLong(S.day + "T12:00:00+07:00"))}</h4>`;
+        if (pkg() !== "semi") {
+          const ex = existing();
+          const chipsT = (info ? info.slots : []).map((s) => {
+            const on = !!pickOf(s.start), done = ex.includes(new Date(s.start).getTime());
+            return `<button type="button" class="tm${on ? " on" : ""}" data-take="${s.start}" data-f="take-${s.start}" aria-pressed="${on}"${done ? " disabled" : ""}>${hm(s.start)}</button>`;
+          }).join("");
+          const wa = waLink(t("wa.request", { date: dayLong(S.day + "T12:00:00+07:00") }));
+          dayHtml = `${head}<p class="tm-h">${t("slot.flex")}</p><div class="tms" role="group">${chipsT}</div>
+            ${wa ? `<p class="req">${t("slot.request")} <a class="link" href="${wa}" target="_blank" rel="noopener">${t("slot.requestLink")} <span class="arr" aria-hidden="true">→</span></a></p>` : ""}`;
+        } else dayHtml = `${head}<div class="slots">${info ? info.slots.map(slotHtml).join("") : ""}</div>`;
+      }
+      const label = new Intl.DateTimeFormat(loc(), { month: "long", year: "numeric", timeZone: "UTC" }).format(first);
+      const chips = S.picks.map((p) => `<li class="chip${p.fresh ? " fresh" : ""}"><span>${esc(dayShort(p.start))}, ${hm(p.start)}${isSeat(p.seat) ? " · " + t("tray.seat", { n: p.seat }) : ""}</span>
+        <button type="button" class="x" data-rm="${p.start}" data-f="rm-${p.start}" aria-label="${esc(t("tray.remove"))}">×</button></li>`).join("");
+      const later = opts.mode === "book" && pkg() !== "custom" && S.picks.length < max() ? `<p class="tray-note">${t("tray.later")}</p>` : "";
+      const focusKey = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+      root.innerHTML = `<div class="picker">
+        <div class="cal">
+          <div class="cal-head">
+            <button type="button" class="nav" data-act="prev" data-f="prev" aria-label="${esc(t("cal.prev"))}"${S.ym <= minYm() ? " disabled" : ""}>‹</button>
+            <b aria-live="polite">${esc(label)}</b>
+            <button type="button" class="nav" data-act="next" data-f="next" aria-label="${esc(t("cal.next"))}">›</button>
+          </div>
+          <div class="cal-dow" aria-hidden="true">${dows.map((x) => `<span>${x}</span>`).join("")}</div>
+          <div class="cal-grid${loading || !data ? " loading" : ""}${S.dir ? (S.dir > 0 ? " from-r" : " from-l") : ""}">${cells}</div>
+        </div>
+        <div class="day">${dayHtml}</div>
+      </div>
+      <div class="tray">
+        <div class="tray-head"><b>${t("tray.h")}</b><span>${t("tray.count", { n: S.picks.length, max: max() })}</span></div>
+        ${S.picks.length ? `<ul class="chips">${chips}</ul>` : `<p class="tray-empty">${t("tray.empty")}</p>`}
+        ${later}<p class="err" role="alert">${esc(S.err)}</p>
+      </div>`;
+      S.dir = 0; S.anim = null;
+      S.picks.forEach((p) => delete p.fresh);
+      if (focusKey) { const el = root.querySelector(`[data-f="${CSS.escape(focusKey)}"]`); if (el) el.focus({ preventScroll: true }); }
+      if (!data && !loading) load(S.ym);
+    }
+
+    function pick(start, seat) {
+      S.err = "";
+      const cur = pickOf(start);
+      if (cur) { if (cur.seat === seat && pkg() !== "semi") S.picks = S.picks.filter((p) => p !== cur); else cur.seat = seat; }
+      else if (S.picks.length >= max()) { S.err = t("err.max", { max: max() }); render(); return; }
+      else S.picks.push({ start, seat, fresh: true });
+      S.picks.sort((a, b) => new Date(a.start) - new Date(b.start));
+      if (pkg() === "semi") S.open = null;
+      render(); opts.onChange && opts.onChange();
+    }
+
+    root.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-act],[data-day],[data-slot],[data-seat],[data-take],[data-rm]");
+      if (!el || el.disabled) return;
+      if (el.dataset.act === "prev" || el.dataset.act === "next") {
+        const d = el.dataset.act === "next" ? 1 : -1;
+        S.ym = addYm(S.ym, d); S.dir = d; S.day = null; S.open = null; S.err = "";
+        render(); autoDay(); render();
+        load(addYm(S.ym, 1));
+      } else if (el.dataset.act === "retry") { delete S.cache[key()]; render(); }
+      else if (el.dataset.day) { S.day = el.dataset.day; S.open = null; render(); }
+      else if (el.dataset.slot) { S.open = S.open === el.dataset.slot ? null : el.dataset.slot; S.anim = S.open; render(); }
+      else if (el.dataset.seat) pick(el.dataset.start, Number(el.dataset.seat));
+      else if (el.dataset.take) pick(el.dataset.take, pkg() === "private" ? "Privat" : "Custom");
+      else if (el.dataset.rm) { S.picks = S.picks.filter((p) => p.start !== el.dataset.rm); S.err = ""; render(); opts.onChange && opts.onChange(); }
+    });
+
+    return {
+      render,
+      picks: () => S.picks.map((p) => ({ start: p.start, seat: p.seat })),
+      reset() { S.cache = {}; S.loading = {}; S.picks = []; S.day = null; S.open = null; S.err = ""; S.ym = minYm(); render(); opts.onChange && opts.onChange(); },
+      invalidate() { S.cache = {}; S.loading = {}; render(); },
+      error(msg) { S.err = msg; render(); },
+      dropPicks(starts) { S.picks = S.picks.filter((p) => !starts.includes(p.start)); render(); },
+    };
+  }
+
+  const picker = Picker($("#picker"), { mode: "book", pkg: () => B.pkg, level: () => B.level, max: () => (B.pkg === "custom" ? 1 : SESSIONS), onChange: () => { paintSum(); $("#err1").textContent = ""; } });
+
+  form.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.name === "package") { B.pkg = el.value; $("#f-level").hidden = B.pkg === "custom"; paintWeek(); picker.reset(); }
+    if (el.name === "level") { B.level = el.value; paintWeek(); picker.reset(); }
+  });
+  $$("[data-pick]").forEach((a) => a.addEventListener("click", () => { setRadio("package", a.dataset.pick); if (B.step !== 1) goStep(1, true); }));
+
+  function priceLine() {
+    if (B.pkg === "custom") return t("sum.custom", { range: `${rpShort(PRICES.customMin)}-${rpShort(PRICES.customMax).replace("Rp", "")}` });
+    const per = B.pkg === "private" ? PRICES.private : earlyOpen() ? PRICES.semiEarly : PRICES.semi;
+    return t("sum.line", { per: rp(per), total: rp(per * SESSIONS) }) + (B.pkg === "semi" && earlyOpen() ? t("sum.early") : "");
+  }
+  function paintSum() { $("#sum").innerHTML = priceLine(); $("#sum2").innerHTML = priceLine(); }
+
+  const stepsEl = $$("#steps li");
+  function goStep(n, back) {
+    B.step = n;
+    $$(".step", form).forEach((el) => {
+      const on = Number(el.dataset.step) === n;
+      el.hidden = !on;
+      if (on) { el.classList.remove("in", "back-in"); void el.offsetWidth; el.classList.add("in"); if (back) el.classList.add("back-in"); }
+    });
+    stepsEl.forEach((li, i) => { li.classList.toggle("on", i === n - 1); li.classList.toggle("done", i < n - 1); if (i === n - 1) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current"); });
+    const top = form.getBoundingClientRect().top;
+    if (top < 0 || top > innerHeight * 0.6) scrollTo(form);
+  }
+
+  function noteLabels() {
+    const custom = B.pkg === "custom";
+    $("#lbl-note").textContent = t(custom ? "f.topic" : "f.note");
+    $("#f-note").placeholder = t(custom ? "f.topicPh" : "f.notePh");
+  }
+  $("#next1").addEventListener("click", () => {
+    if (!picker.picks().length) { $("#err1").textContent = t("err.none"); return; }
+    $("#err1").textContent = "";
+    noteLabels();
+    goStep(2);
+    setTimeout(() => $("#f-name").focus({ preventScroll: true }), 60);
+  });
+  $("#back2").addEventListener("click", () => goStep(1, true));
+
+  function validate() {
+    const rules = [
+      ["#f-name", (v) => v.trim().length >= 2, "v.name"],
+      ["#f-email", (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim()), "v.email"],
+      ["#f-wa", (v) => v.replace(/[^\d]/g, "").length >= 9, "v.wa"],
+      ["#f-note", (v) => B.pkg !== "custom" || v.trim().length >= 5, "v.topic"],
+    ];
+    for (const [sel, ok, msg] of rules) {
+      const el = $(sel), good = ok(el.value);
+      el.setAttribute("aria-invalid", !good);
+      if (!good) { $("#err2").textContent = t(msg); el.focus(); return false; }
+    }
+    $("#err2").textContent = "";
+    return true;
+  }
+  $$("#f-name,#f-email,#f-wa,#f-note").forEach((el) => el.addEventListener("input", () => el.removeAttribute("aria-invalid")));
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (B.step !== 2 || !validate()) return;
+    const btn = $("#submit");
+    btn.disabled = true; btn.textContent = t("btn.sending");
+    const body = {
+      package: B.pkg, level: B.pkg === "custom" ? "" : B.level, sessions: picker.picks(),
+      name: $("#f-name").value.trim(), email: $("#f-email").value.trim(), whatsapp: $("#f-wa").value.trim(), note: $("#f-note").value.trim(), website: form.website.value,
+    };
+    try {
+      const r = await api.book(body);
+      if (!r.ok) {
+        if (r.reason === "slot") { picker.invalidate(); goStep(1, true); picker.error(errText(r)); }
+        else $("#err2").textContent = errText(r);
+        return;
+      }
+      B.last = { r, body };
+      renderDone();
+      goStep(3);
+      $("#done").focus({ preventScroll: true });
+      loadInfo();
+    } catch (err) {
+      $("#err2").textContent = (err && err.message) || t("err.net");
+    } finally {
+      btn.disabled = false; btn.textContent = t("btn.submit");
+    }
+  });
+
+  const copyBtn = (value, label) => `<button type="button" class="copy" data-copy="${esc(value)}" aria-label="${esc(t("copy") + " " + label)}">${t("copy")}</button>`;
+  const schedHtml = (sessions) => !sessions || !sessions.length ? "" : `<div class="sched"><p class="lbl">${t("done.sched")}</p><ul>${sessions.map((s) =>
+    `<li><span>${esc(dayLong(s.start))}</span><span>${hm(s.start)} WIB${isSeat(s.seat) ? " · " + t("tray.seat", { n: s.seat }) : ""}</span></li>`).join("")}</ul></div>`;
+  const waBtn = (text, label) => { const href = waLink(text); return href ? `<a class="btn" href="${href}" target="_blank" rel="noopener">${label} <span class="arr" aria-hidden="true">→</span></a>` : ""; };
+
+  // tombol utama: form bukti bayar dengan kode peserta sudah terisi. Cadangan: WhatsApp.
+  function proofBtn(url, body, r) {
+    if (url) return `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${t("done.proof")} <span class="arr" aria-hidden="true">→</span></a>`;
+    return waBtn(t("wa.paid", { name: body ? body.name : "", code: r.code, total: rp(r.total) }), t("done.wa"));
+  }
+
+  function renderDone() {
+    if (!B.last) return;
+    const { r, body } = B.last, el = $("#done");
+    if (r.status === "quote") {
+      el.innerHTML = `<div class="done"><h3>${t("quote.h")}</h3><p>${t("quote.p", { code: esc(r.code) })}</p>${schedHtml(r.sessions)}
+        <div class="next">${waBtn(t("wa.quote", { name: body.name, code: r.code }), t("quote.wa"))}</div></div>`;
+      return;
+    }
+    const Bk = C.BANK || {};
+    const deadline = r.deadline ? `${dayLong(r.deadline)}, ${hm(r.deadline)} WIB` : "";
+    const qris = C.QRIS_IMAGE ? `<figure class="qris"><img src="${esc(C.QRIS_IMAGE)}" alt="QRIS" width="320" height="320"></figure>` : "";
+    const left = (r.credits || SESSIONS) - (r.sessions || []).length;
+    el.innerHTML = `<div class="done">
+      <h3>${t("done.h")}</h3>
+      <p>${t("done.p", { code: esc(r.code), deadline: esc(deadline) })}${r.earlyBird ? t("done.early") : ""}</p>
+      <div class="pay"><dl class="rows">
+        <div class="row"><dt>${t("pay.total")}</dt><dd class="big">${rp(r.total)}</dd>${copyBtn(String(r.total), t("pay.total"))}</div>
+        <div class="row"><dt>${t("pay.bank")}</dt><dd>${esc(Bk.name)}</dd></div>
+        <div class="row"><dt>${t("pay.acct")}</dt><dd class="mono">${esc(Bk.number)}</dd>${copyBtn(String(Bk.number || "").replace(/\s/g, ""), t("pay.acct"))}</div>
+        <div class="row"><dt>${t("pay.holder")}</dt><dd>${esc(Bk.holder)}</dd></div>
+        <div class="row"><dt>${t("pay.ref")}</dt><dd class="code">${esc(r.code)}</dd>${copyBtn(r.code, t("pay.ref"))}</div>
+      </dl>${qris}</div>
+      ${schedHtml(r.sessions)}
+      ${left > 0 ? `<p class="note">${t("done.left", { n: left })}</p>` : ""}
+      <div class="next">${proofBtn(r.proofUrl, body, r)}<p>${t("done.after", { email: esc(body.email) })}</p></div>
+      ${waLink() ? `<p class="req">${t("done.help")} <a class="link" href="${waLink(t("wa.general"))}" target="_blank" rel="noopener">WhatsApp <span class="arr" aria-hidden="true">→</span></a></p>` : ""}
+    </div>`;
+  }
+  $("#done").addEventListener("click", async (e) => {
+    const b = e.target.closest(".copy");
+    if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = t("copied"); b.classList.add("ok"); } catch (err) { /* clipboard ditolak */ }
+    setTimeout(() => { b.textContent = t("copy"); b.classList.remove("ok"); }, 1600);
+  });
+
+  /* ---------- manage (atur jadwal) ---------- */
+  const M = { code: "", email: "", data: null, picker: null, msg: "" };
+  const mToggle = $("#manage-toggle"), mBody = $("#manage-body");
+  function openManage(scroll) {
+    mBody.hidden = false; mToggle.setAttribute("aria-expanded", "true"); mToggle.classList.add("open");
+    if (scroll) scrollTo($("#atur"));
+  }
+  mToggle.addEventListener("click", () => { if (mBody.hidden) openManage(); else { mBody.hidden = true; mToggle.setAttribute("aria-expanded", "false"); mToggle.classList.remove("open"); } });
+  addEventListener("hashchange", () => { if (location.hash === "#atur") openManage(true); });
+
+  $("#manage-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    M.code = $("#m-code").value.trim().toUpperCase(); M.email = $("#m-email").value.trim();
+    if (!M.code || !M.email) { $("#m-err").textContent = t("manage.auth"); return; }
+    const btn = $("#m-open"); btn.disabled = true;
+    try {
+      const r = await api.manage(M.code, M.email);
+      if (!r.ok) { $("#m-err").textContent = errText(r); M.data = null; $("#manage-out").innerHTML = ""; return; }
+      $("#m-err").textContent = ""; M.data = r; M.msg = ""; renderManage();
+    } catch (err) { $("#m-err").textContent = t("err.net"); }
+    finally { btn.disabled = false; }
+  });
+
+  function renderManage() {
+    const r = M.data, out = $("#manage-out");
+    if (!r) { out.innerHTML = ""; return; }
+    const dl = r.deadline ? `${dayLong(r.deadline)}, ${hm(r.deadline)} WIB` : "";
+    const status = r.status === "paid" ? t("manage.paid") : r.status === "pending" ? t("manage.pending", { deadline: dl }) : r.status === "verify" ? t("manage.verify", { deadline: dl }) : r.status === "quote" ? t("manage.quote") : t("manage.closed");
+    const live = r.status === "paid" || r.status === "pending" || r.status === "verify";
+    const left = r.credits - r.sessions.length;
+    out.innerHTML = `<div class="m-res">
+      <h4>${t("manage.hi", { name: esc(r.name) })}</h4>
+      <p class="m-status">${status} ${t("manage.count", { used: r.sessions.length, credits: r.credits })}</p>
+      ${r.status === "pending" && r.proofUrl ? `<div class="next">${proofBtn(r.proofUrl, null, r)}</div>` : ""}
+      <ul class="m-list">${r.sessions.map((s) => `<li><span><b>${esc(dayLong(s.start))}</b> · ${hm(s.start)} WIB${isSeat(s.seat) ? " · " + t("tray.seat", { n: s.seat }) : ""}</span>
+        ${live && s.canDrop ? `<button type="button" class="link danger" data-drop="${s.start}">${t("manage.drop")}</button>` : `<small>${s.canDrop ? "" : t("manage.noDrop")}</small>`}</li>`).join("")}</ul>
+      ${live && r.package !== "custom" ? (left > 0 ? `<h4 class="m-add">${t("manage.add")}</h4><div id="m-picker"></div>
+        <div class="foot"><p class="sum ok">${esc(M.msg)}</p><button type="button" class="btn" id="m-save">${t("manage.save")}</button></div>` : `<p class="note">${t("manage.full")}</p>`) : ""}
+    </div>`;
+    if (live && left > 0 && r.package !== "custom") {
+      M.picker = Picker($("#m-picker"), { mode: "manage", pkg: () => r.package, level: () => r.level, max: () => r.credits - r.sessions.length,
+        existing: () => r.sessions.map((s) => new Date(s.start).getTime()) });
+      M.picker.render();
+      $("#m-save").addEventListener("click", saveManage);
+    }
+  }
+  async function saveManage() {
+    const picks = M.picker.picks();
+    if (!picks.length) { M.picker.error(t("err.none")); return; }
+    const btn = $("#m-save"); btn.disabled = true; btn.textContent = t("btn.sending");
+    try {
+      const r = await api.add(M.code, M.email, picks);
+      if (!r.ok) { if (r.reason === "slot") M.picker.invalidate(); M.picker.error(errText(r)); return; }
+      M.data = r; M.msg = t("manage.saved"); renderManage(); picker.invalidate();
+    } catch (err) { M.picker.error(t("err.net")); }
+    finally { const b = $("#m-save"); if (b) { b.disabled = false; b.textContent = t("manage.save"); } }
+  }
+  $("#manage-out").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-drop]");
+    if (!b) return;
+    if (!confirm(t("manage.confirmDrop", { date: `${dayLong(b.dataset.drop)}, ${hm(b.dataset.drop)}` }))) return;
+    b.disabled = true;
+    try {
+      const r = await api.drop(M.code, M.email, b.dataset.drop);
+      if (!r.ok) { $("#m-err").textContent = errText(r); b.disabled = false; return; }
+      M.data = r; M.msg = ""; renderManage(); picker.invalidate();
+    } catch (err) { $("#m-err").textContent = t("err.net"); b.disabled = false; }
+  });
+
+  /* ---------- boot ---------- */
+  async function loadInfo() {
+    try {
+      const r = await api.info();
+      if (!r.ok) throw new Error(r.error);
+      INFO = r;
+      if (r.prices) PRICES = Object.assign(PRICES, r.prices);
+      if (r.rules) RULES = Object.assign(RULES, r.rules);
+    } catch (err) {
+      console.warn("[Kelas Claude] info:", err);
+      INFO = { failed: true };
+    }
+    paintPricing(); paintSum(); paintWeek();
+  }
+
+  function refreshAll() {
+    applyI18n();
+    renderCurriculum(); selectLevel(curLevel);
+    paintContacts(); paintPricing(); paintWeek(); paintSum();
+    picker.render(); renderDone(); renderManage();
+    if (B.step === 2) noteLabels();
+  }
+
+  if (!LIVE) $("#demo").hidden = false;
+  refreshAll();
+  if (location.hash === "#atur") openManage(true);
+  loadInfo();
+})();
