@@ -90,10 +90,11 @@ Teks FAQ soal hari dan jam ada di `i18n.js` (kunci `a2`, `a3`). Ubah juga kalau 
 ## Deploy situs
 
 ### GitHub Pages lewat GitHub Desktop
-1. **File → New repository**. Name: `claude-class`. Local path: `/Users/wahyudamarjati/2027` (folder induknya).
-2. Pastikan tab *Changes* menampilkan `index.html` langsung, bukan `claude-class/index.html`. Klik **Commit to main**, lalu **Publish repository** (hilangkan centang *private*).
-3. Di github.com → repo → **Settings → Pages** → Branch `main` / `(root)` → Save.
-4. Situs muncul di `https://wahyudamarj.github.io/claude-class/` (URL ini juga dipakai di email otomatis, `SITE_URL`).
+Folder ini sudah tersambung ke repo **wahyudamarj/Claude-Class**. Jangan pakai *New repository* lagi.
+1. Ubah file → GitHub Desktop → **Commit to main** → **Push origin**.
+2. Pertama kali saja: github.com → repo → **Settings → Pages** → Branch `main` / `(root)` → Save.
+3. Kalau me-*Remove* repo dari GitHub Desktop, **jangan centang** "Also move this repository to Trash".
+4. Situs muncul di `https://wahyudamarj.github.io/Claude-Class/` (URL ini juga dipakai di email otomatis, `SITE_URL`).
 
 Update berikutnya: GitHub Desktop → Commit → **Push origin**.
 

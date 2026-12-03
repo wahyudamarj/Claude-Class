@@ -23,7 +23,7 @@ const CONFIG = {
   CALENDAR_ID: 'primary',
   BUSY_CALENDAR_IDS: ['primary'],             // kalender yang dicek bentrok
   OWNER_EMAIL: '',                            // kosong = email pemilik script
-  SITE_URL: 'https://wahyudamarj.github.io/claude-class/',
+  SITE_URL: 'https://wahyudamarj.github.io/Claude-Class/',
   TIMEZONE: 'Asia/Jakarta',
 
   // ===== ATURAN JADWAL =====
