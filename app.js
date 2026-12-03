@@ -432,7 +432,7 @@
 
   /* ---------- batch picker: kelas semi-privat & sesi coba ---------- */
   function BatchPicker(root, opts) {
-    const S = { cache: {}, loading: {}, open: undefined, sel: null, err: "" }; // open undefined = buka otomatis batch pertama yang tersedia
+    const S = { cache: {}, loading: {}, open: undefined, sel: null, err: "", pop: null, off: null, enter: null }; // open undefined = buka otomatis batch pertama yang tersedia
     const mode = () => opts.mode(), level = () => opts.level();
     const avail = (b) => (mode() === "trial" ? b.canTrial : b.canPackage);
     const freeSeats = (b) => (mode() === "trial" ? b.trialFree : b.pkgFree);
@@ -443,15 +443,16 @@
       try { const r = await api.batches(lv); if (!r.ok) throw new Error(r.error); S.cache[lv] = r.batches; }
       catch (e) { S.cache[lv] = { error: true }; }
       S.loading[lv] = false;
-      if (lv === level()) render();
+      if (lv === level()) { S.enter = S.open === undefined ? "auto" : S.enter; render(); }
     }
     function seatsHtml(b) {
       const free = freeSeats(b), s1 = b.sessions[0];
       const held = new Set(mode() === "trial" ? s1.held : b.sessions.flatMap((x) => x.held));
       return Array.from({ length: b.seats }, (_, i) => {
         const n = i + 1, ok = free.includes(n), hd = !ok && held.has(n), me = S.sel && S.sel.batch === b.id && S.sel.seat === n;
-        return `<button type="button" class="seat${!ok ? (hd ? " held" : " taken") : ""}${me ? " mine" : ""}" data-bseat="${n}" data-b="${b.id}" data-f="bseat-${b.id}-${n}"${ok ? "" : " disabled"}
-          aria-pressed="${!!me}" aria-label="${esc(t(hd ? "seat.ariaHeld" : ok ? "seat.aria" : "seat.ariaTaken", { n }))}" style="--k:${i}"><span>${n}</span></button>`;
+        const cls = `chair${!ok ? (hd ? " held" : " taken") : ""}${me ? " mine" : ""}${me && S.pop === b.id + n ? " pop" : ""}${!me && S.off === b.id + n ? " off" : ""}`;
+        return `<button type="button" class="${cls}" data-bseat="${n}" data-b="${b.id}" data-f="bseat-${b.id}-${n}"${ok ? "" : " disabled"}
+          aria-pressed="${!!me}" aria-label="${esc(t(hd ? "seat.ariaHeld" : ok ? "seat.aria" : "seat.ariaTaken", { n }))}" style="--k:${i}"><span class="sh"></span><span class="bk"></span><span class="st"><b>${n}</b></span></button>`;
       }).join("");
     }
     function card(b, list) {
@@ -464,7 +465,10 @@
       let body = "";
       if (open) {
         body = `<div class="bt-body"><ol class="bt-sess">${sess}</ol>`;
-        if (ok) body += `<div class="seatmap"><p class="seatmap-h">${t("seat.pick")}</p><div class="desk">${t("seat.desk")}</div><div class="seats">${seatsHtml(b)}</div>
+        if (ok) body += `<div class="seatmap"><p class="seatmap-h">${t("seat.pick")}</p>
+          <div class="theater${chosen && S.sel.seat ? " lit" : ""}${S.enter === b.id ? " enter" : ""}"><span class="beam" aria-hidden="true"></span><div class="screen" aria-hidden="true"></div><p class="screen-lbl">${t("seat.desk")}</p>
+            <div class="floor"><div class="row">${seatsHtml(b)}</div></div></div>
+          <p class="seat-hint" aria-live="polite">${chosen && S.sel.seat ? t("seat.again") : ""}</p>
           <p class="legend"><span><i></i>${t("seat.open")}</span><span><i class="h"></i>${t("seat.held")}</span><span><i class="t"></i>${t("seat.taken")}</span><span><i class="m"></i>${t("seat.mine")}</span></p></div>`;
         else {
           const nx = b.next ? list.find((x) => x.id === b.next.id) : null;
@@ -484,7 +488,7 @@
     }
     function render() {
       const list = S.cache[level()];
-      if (Array.isArray(list) && S.open === undefined) { const f = list.find(avail); S.open = f ? f.id : null; }
+      if (Array.isArray(list) && S.open === undefined) { const f = list.find(avail); S.open = f ? f.id : null; if (S.enter === "auto") S.enter = S.open; }
       let html;
       if (!list || S.loading[level()]) html = `<div class="skel"><i></i><i></i></div>`;
       else if (list.error) html = `<p class="day-msg">${t("cal.error")} <button type="button" class="link" data-act="retry">${t("cal.retry")}</button></p>`;
@@ -492,6 +496,7 @@
       else html = `<div class="bt-list">${list.map((b) => card(b, list)).join("")}</div>`;
       const focusKey = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.f : null;
       root.innerHTML = html + `<p class="err" role="alert">${esc(S.err)}</p>`;
+      S.pop = S.off = S.enter = null;
       if (focusKey) { const el = root.querySelector(`[data-f="${CSS.escape(focusKey)}"]`); if (el) el.focus({ preventScroll: true }); }
       if (!list && !S.loading[level()]) load();
     }
@@ -500,10 +505,15 @@
       if (!el || el.disabled) return;
       S.err = "";
       if (el.dataset.act === "retry") { delete S.cache[level()]; render(); return; }
-      if (el.dataset.bt) { S.open = S.open === el.dataset.bt ? null : el.dataset.bt; render(); return; }
+      if (el.dataset.bt) { S.open = S.open === el.dataset.bt ? null : el.dataset.bt; S.enter = S.open; render(); return; }
       if (el.dataset.goto) { S.open = el.dataset.goto; render(); const c = root.querySelector(`[data-bt="${el.dataset.goto}"]`); if (c) c.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" }); return; }
       if (el.dataset.wait) { S.sel = S.sel && S.sel.waitlist && S.sel.batch === el.dataset.wait ? null : { batch: el.dataset.wait, waitlist: true }; }
-      if (el.dataset.bseat) { S.sel = { batch: el.dataset.b, seat: Number(el.dataset.bseat) }; }
+      if (el.dataset.bseat) {
+        const n = Number(el.dataset.bseat), same = S.sel && S.sel.batch === el.dataset.b && S.sel.seat === n;
+        if (S.sel && S.sel.seat) S.off = S.sel.batch + S.sel.seat;
+        S.sel = same ? null : { batch: el.dataset.b, seat: n }; // klik kursi yang sama lagi = batal
+        if (!same) { S.pop = el.dataset.b + n; S.off = S.off === S.pop ? null : S.off; }
+      }
       render(); opts.onChange && opts.onChange();
     });
     return {
@@ -520,6 +530,8 @@
   const picker = Picker($("#picker"), { mode: "book", pkg: () => B.pkg, level: () => B.level, max: () => (B.pkg === "custom" ? 1 : SESSIONS), onChange: () => { paintSum(); paintRule(); $("#err1").textContent = ""; } });
   const bpicker = BatchPicker($("#bpicker"), { mode: () => B.pkg, level: () => B.level, onChange: () => { paintSum(); paintRule(); $("#err1").textContent = ""; } });
   const isBatch = () => B.pkg === "semi" || B.pkg === "trial";
+  let lastPass = "";
+  const passKey = () => (bpicker.sel() ? bpicker.sel().batch + "|" + (bpicker.sel().seat || "w") : "");
   const need = () => (B.pkg === "custom" ? 1 : SESSIONS);
   const bsel = () => bpicker.sel();
   const selOk = () => (isBatch() ? !!(bsel() && (bsel().seat || bsel().waitlist)) : picker.picks().length === need());
@@ -530,7 +542,8 @@
     if (isBatch()) {
       const sb = bpicker.selBatch();
       $("#rule").innerHTML = `<span class="rule-dots" aria-hidden="true"><i class="${ok ? "on" : ""}"></i></span>
-        <span>${bsel() && bsel().waitlist ? t("rule.wait") : t(B.pkg === "trial" ? "rule.trial" : "rule.semi")}</span><b>${ok && sb ? esc(sb.title) + (bsel().seat ? " · " + t("tray.seat", { n: bsel().seat }) : "") : t("rule.pick")}</b>`;
+        <span>${bsel() && bsel().waitlist ? t("rule.wait") : t(B.pkg === "trial" ? "rule.trial" : "rule.semi")}</span>${ok && sb ? `<b class="pass${passKey() !== lastPass ? " fresh" : ""}">${esc(sb.title)}${bsel().seat ? " · " + t("tray.seat", { n: bsel().seat }) : ""}</b>` : `<b>${t("rule.pick")}</b>`}`;
+      lastPass = passKey();
     } else {
       const n = picker.picks().length;
       $("#rule").innerHTML = `<span class="rule-dots" aria-hidden="true">${Array.from({ length: need() }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</span>
@@ -839,6 +852,18 @@
       M.data = r; M.msg = ""; M.err = ""; renderManage(); picker.invalidate();
     } catch (err) { M.err = t("err.net"); renderManage(); }
   });
+
+  /* ---------- tiket harga: miring halus mengikuti kursor ---------- */
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches && !reduce) {
+    $$("[data-tilt]").forEach((el) => {
+      el.addEventListener("pointermove", (e) => {
+        const r = el.getBoundingClientRect();
+        el.style.setProperty("--ry", (((e.clientX - r.left) / r.width - 0.5) * 5).toFixed(2) + "deg");
+        el.style.setProperty("--rx", (-((e.clientY - r.top) / r.height - 0.5) * 4).toFixed(2) + "deg");
+      });
+      el.addEventListener("pointerleave", () => { el.style.setProperty("--rx", "0deg"); el.style.setProperty("--ry", "0deg"); });
+    });
+  }
 
   /* ---------- boot ---------- */
   async function loadInfo() {

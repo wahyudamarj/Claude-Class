@@ -50,7 +50,9 @@ window.I18N = {
     "semi.totalEarly": "Total 4 pertemuan {total}. Harga normal {normal} per sesi.", "semi.total": "Total 4 pertemuan {total}.",
     "priv.h": "Privat", "priv.note": "Cuma kamu, jam mulainya bebas", "unit.session": "/ sesi", "priv.total": "Total 4 pertemuan {total}. Tiap sesi kamu pilih sendiri.", "priv.link": "Pilih jam",
     "custom.h": "Custom", "custom.note": "Untuk tim, kantor, atau topik khusus", "unit.meeting": "/ pertemuan", "custom.p": "Topik dan formatnya kita susun bareng. Harga final menyusul setelah ngobrol.", "custom.link": "Ajukan sesi",
-    "off.h": "Offline", "off.note": "Tatap muka, di kantor atau tempatmu", "off.p": "Ada juga paket sesi offline. Harganya tergantung lokasi dan jumlah peserta, jadi kita ngobrol dulu.", "off.wa": "Chat WhatsApp", "off.mail": "Kirim email",
+    "off.h": "Offline", "off.price": "Harga lewat chat",
+    "tk.semi": "4 pertemuan · 90 menit · Google Meet", "tk.priv": "4 pertemuan · jam mulai bebas", "tk.custom": "1 pertemuan · topik kamu", "tk.off": "Tatap muka · tim atau kantor",
+    "seat.again": "Klik kursimu lagi kalau nggak jadi.", "off.note": "Tatap muka, di kantor atau tempatmu", "off.p": "Ada juga paket sesi offline. Harganya tergantung lokasi dan jumlah peserta, jadi kita ngobrol dulu.", "off.wa": "Chat WhatsApp", "off.mail": "Kirim email",
 
     "book.h2": "Pilih jadwal", "book.lede": "Pilih tanggal, pilih kursimu, lalu bayar. Undangan Google Calendar menyusul ke email kamu.",
     "demo": "Mode demo. Data di sini contoh dan belum tersambung ke Google Sheet.",
@@ -175,7 +177,9 @@ window.I18N = {
     "semi.totalEarly": "{total} for all 4 sessions. Regular price {normal} per session.", "semi.total": "{total} for all 4 sessions.",
     "priv.h": "Private", "priv.note": "Just you, at any open time", "unit.session": "/ session", "priv.total": "{total} for all 4 sessions, each booked whenever it suits you.", "priv.link": "Pick a time",
     "custom.h": "Custom", "custom.note": "For teams, companies, or specific topics", "unit.meeting": "/ session", "custom.p": "We shape the topic and format together. Final price after a quick chat.", "custom.link": "Request a session",
-    "off.h": "In person", "off.note": "At your office or venue", "off.p": "In-person sessions are available too. Pricing depends on location and group size, so let's talk first.", "off.wa": "Chat on WhatsApp", "off.mail": "Send an email",
+    "off.h": "In person", "off.price": "Pricing on chat",
+    "tk.semi": "4 sessions · 90 minutes · Google Meet", "tk.priv": "4 sessions · any start time", "tk.custom": "1 session · your topic", "tk.off": "Face to face · team or office",
+    "seat.again": "Tap your seat again to undo.", "off.note": "At your office or venue", "off.p": "In-person sessions are available too. Pricing depends on location and group size, so let's talk first.", "off.wa": "Chat on WhatsApp", "off.mail": "Send an email",
 
     "book.h2": "Book your sessions", "book.lede": "Pick a date, choose your seat, then pay. Google Calendar invites follow by email.",
     "demo": "Demo mode. The data here is sample data and isn't connected to the Google Sheet.",

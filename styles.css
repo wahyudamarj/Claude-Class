@@ -505,4 +505,111 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#C4553C}
 .hero-cta{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
 .try-wa{font-size:16px}
 .trial-note .try-wa{display:inline-flex;font-size:15px;padding:0}
+
+/* ===== tiket harga ===== */
+.tickets{display:grid;gap:24px}
+.tk-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:stretch}
+.tk-wrap{perspective:1000px;filter:drop-shadow(0 22px 26px rgba(40,46,40,.13)) drop-shadow(0 2px 3px rgba(40,46,40,.08));display:grid}
+[data-theme="dark"] .tk-wrap{filter:drop-shadow(0 22px 30px rgba(0,0,0,.5)) drop-shadow(0 1px 0 rgba(255,255,255,.04))}
+.ticket{--notch:13px;--stub:250px;--stubh:150px;position:relative;display:grid;grid-template-columns:minmax(0,1fr) var(--stub);border-radius:22px;
+  background:linear-gradient(160deg,var(--board-hi),var(--board));
+  transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform 520ms var(--ease-out);
+  -webkit-mask:radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%,#0000 97%,#000) bottom/100% 51% no-repeat;
+          mask:radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0,#0000 97%,#000) top/100% 51% no-repeat,radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%,#0000 97%,#000) bottom/100% 51% no-repeat}
+.ticket h3{font-size:24px;font-weight:500;letter-spacing:-.02em}
+.tk-body{padding:30px 32px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.tk-facts{font-family:"JetBrains Mono",monospace;font-size:12.5px;color:var(--muted);letter-spacing:.02em}
+.tk-stub{position:relative;padding:28px 26px;display:flex;flex-direction:column;justify-content:center;gap:10px;border-left:2px dashed var(--line-hi);
+  background-image:repeating-radial-gradient(circle at 115% 115%,transparent 0 7px,color-mix(in srgb,var(--accent) 7%,transparent) 7px 8px);
+  transition:transform 520ms var(--ease-out)}
+.tk-price{order:1;display:flex;flex-direction:column;gap:2px}
+.tk-price b{font-weight:500;font-size:clamp(34px,3.4vw,46px);letter-spacing:-.04em;line-height:1}
+.tk-price s{color:var(--muted);font-size:17px;text-decoration-thickness:1.5px}
+.tk-lbl{order:2;font-size:14px;color:var(--muted)}
+.tk-stub .btn,.tk-stub .link,.tk-stub .contact-links{order:3;margin-top:8px}
+.tk-stub .btn{align-self:flex-start}
+.tk-stub .contact-links{flex-direction:column;gap:2px}
+.tk-v{grid-template-columns:1fr;grid-template-rows:1fr var(--stubh);
+  -webkit-mask:radial-gradient(circle var(--notch) at 0 calc(100% - var(--stubh)),#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--notch) at 100% calc(100% - var(--stubh)),#0000 97%,#000) right/51% 100% no-repeat;
+          mask:radial-gradient(circle var(--notch) at 0 calc(100% - var(--stubh)),#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--notch) at 100% calc(100% - var(--stubh)),#0000 97%,#000) right/51% 100% no-repeat}
+.tk-v .tk-body{padding:26px 26px 22px;gap:10px}
+.tk-v .tk-stub{border-left:0;border-top:2px dashed var(--line-hi);padding:20px 26px;justify-content:center;background-image:repeating-radial-gradient(circle at 110% 140%,transparent 0 7px,color-mix(in srgb,var(--accent) 6%,transparent) 7px 8px)}
+.tk-v .tk-price b{font-size:30px}
+.tk-v .tk-stub .link{margin-top:2px}
+@media (hover:hover) and (pointer:fine){
+  .ticket:hover .tk-stub{transform:translateX(3px) rotate(.5deg)}
+  .tk-v:hover .tk-stub{transform:translateY(3px)}
+}
+@media (prefers-reduced-motion:no-preference){
+  .js .tickets .tk-wrap{opacity:0;transform:translateY(22px) rotate(-1.6deg)}
+  .js .tickets.in .tk-wrap{opacity:1;transform:none;transition:opacity 700ms var(--ease-out),transform 900ms var(--ease-out);transition-delay:calc(var(--i) * 90ms)}
+}
+@media (max-width:980px){ .tk-row{grid-template-columns:1fr 1fr} .tk-row .tk-wrap:last-child{grid-column:1/-1} }
+@media (max-width:720px){
+  .tk-row{grid-template-columns:1fr}
+  .tk-main{grid-template-columns:1fr;grid-template-rows:1fr var(--stubh);--stubh:190px;
+    -webkit-mask:radial-gradient(circle var(--notch) at 0 calc(100% - var(--stubh)),#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--notch) at 100% calc(100% - var(--stubh)),#0000 97%,#000) right/51% 100% no-repeat;
+            mask:radial-gradient(circle var(--notch) at 0 calc(100% - var(--stubh)),#0000 97%,#000) left/51% 100% no-repeat,radial-gradient(circle var(--notch) at 100% calc(100% - var(--stubh)),#0000 97%,#000) right/51% 100% no-repeat}
+  .tk-main .tk-stub{border-left:0;border-top:2px dashed var(--line-hi)}
+  .tk-body{padding:24px 22px}
+  .tk-stub{padding:20px 22px}
+}
+
+/* ===== kursi bioskop 3D ===== */
+.theater{display:grid;justify-items:center;gap:2px;padding:4px 0 2px;perspective:720px;position:relative}
+.screen{position:relative;width:min(340px,88%);height:9px;border-radius:50% 50% 0 0/100% 100% 0 0;
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--accent) 85%,#fff 15%) 18%,var(--accent) 50%,color-mix(in srgb,var(--accent) 85%,#fff 15%) 82%,transparent);
+  box-shadow:0 10px 22px -8px color-mix(in srgb,var(--accent) 55%,transparent)}
+.screen-lbl{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--muted);margin-top:6px}
+.beam{position:absolute;top:10px;left:50%;width:min(340px,88%);height:150px;transform:translateX(-50%);pointer-events:none;
+  clip-path:polygon(6% 0,94% 0,100% 100%,0 100%);background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 12%,transparent),transparent 85%);opacity:.7;transition:opacity 500ms ease}
+.theater.lit .beam{opacity:1}
+.floor{position:relative;transform:rotateX(38deg);transform-style:preserve-3d;padding:26px 34px 34px;margin-top:-6px}
+.floor::before{content:"";position:absolute;inset:0;border-radius:40px;pointer-events:none;
+  background:repeating-linear-gradient(180deg,transparent 0 30px,color-mix(in srgb,var(--accent) 16%,transparent) 30px 31px),radial-gradient(90% 80% at 50% 10%,color-mix(in srgb,var(--accent) 8%,transparent),transparent 75%);
+  -webkit-mask:radial-gradient(70% 90% at 50% 30%,#000 35%,transparent 80%);mask:radial-gradient(70% 90% at 50% 30%,#000 35%,transparent 80%)}
+.row{display:flex;gap:14px;justify-content:center;transform-style:preserve-3d}
+.chair{--z:0px;--lift:0px;position:relative;width:72px;height:74px;transform-style:preserve-3d;transform:translateY(var(--lift)) translateZ(var(--z));transition:transform 420ms var(--ease-out);color:var(--accent-ink)}
+.chair:nth-child(2),.chair:nth-child(3){--lift:10px}
+.chair .bk{position:absolute;left:9px;right:9px;top:2px;height:40px;border-radius:15px 15px 6px 6px;transform:rotateX(-40deg);transform-origin:50% 100%;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 24%,var(--board-hi)),color-mix(in srgb,var(--accent) 10%,var(--board-hi)));border:1.5px solid color-mix(in srgb,var(--accent) 55%,transparent)}
+.chair::before,.chair::after{content:"";position:absolute;bottom:6px;width:7px;height:30px;border-radius:4px;background:color-mix(in srgb,var(--accent) 30%,var(--board-hi));border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);z-index:1}
+.chair::before{left:0}.chair::after{right:0}
+.chair.taken::before,.chair.taken::after{background:var(--seat-taken);border-color:var(--seat-taken)}
+.chair.mine::before,.chair.mine::after{background:color-mix(in srgb,var(--amber) 70%,#000 30%);border-color:var(--amber)}
+.chair .st{position:absolute;left:6px;right:6px;bottom:2px;height:34px;border-radius:9px 9px 13px 13px;display:grid;place-items:center;font-family:"JetBrains Mono",monospace;font-size:13px;font-weight:500;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 16%,var(--board-hi)),var(--board-hi));border:1.5px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.chair .sh{position:absolute;left:8px;right:8px;bottom:-6px;height:10px;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.25),transparent);transform:translateZ(calc(var(--z) * -1));opacity:0;transition:opacity 300ms ease}
+.chair.taken{cursor:not-allowed;color:var(--muted)}
+.chair.taken .bk,.chair.taken .st{background:var(--seat-taken);border-color:var(--seat-taken)}
+.chair.taken .st b{opacity:.35}
+.chair.held .bk,.chair.held .st{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--amber) 26%,var(--board-hi)) 0 5px,var(--board-hi) 5px 10px);border:1.5px dashed var(--amber)}
+.chair.held{color:var(--amber)}
+.chair.mine{--z:18px;color:#1c1405}
+.chair.mine .bk{background:linear-gradient(180deg,color-mix(in srgb,var(--amber) 92%,#fff 8%),var(--amber));border-color:var(--amber)}
+.chair.mine .st{background:linear-gradient(180deg,color-mix(in srgb,var(--amber) 85%,#fff 15%),color-mix(in srgb,var(--amber) 80%,#000 20%));border-color:var(--amber)}
+.chair.mine .sh{opacity:1}
+.chair:focus-visible{outline:none}
+.chair:focus-visible .st{outline:2px solid var(--accent);outline-offset:3px}
+@media (hover:hover) and (pointer:fine){ .chair:not(.taken):not(.mine):hover{--z:7px} .chair:not(.taken):not(.mine):hover .sh{opacity:.6} }
+@media (prefers-reduced-motion:no-preference){
+  .chair.mine.pop{animation:chairUp 520ms var(--ease-out)}
+  .chair.off{animation:chairDown 420ms var(--ease-out)}
+  .theater.enter .chair{animation:chairIn 520ms var(--ease-out) both;animation-delay:calc(var(--k) * 60ms + 120ms)}
+  .theater.enter .beam{animation:beamOn 900ms var(--ease-out) both}
+}
+@keyframes chairUp{0%{transform:translateY(var(--lift)) translateZ(0)}55%{transform:translateY(var(--lift)) translateZ(26px)}100%{transform:translateY(var(--lift)) translateZ(18px)}}
+@keyframes chairDown{from{transform:translateY(var(--lift)) translateZ(18px)}to{transform:translateY(var(--lift)) translateZ(0)}}
+@keyframes chairIn{from{opacity:0;transform:translateY(calc(var(--lift) + 14px)) translateZ(-10px)}to{opacity:1;transform:translateY(var(--lift)) translateZ(0)}}
+@keyframes beamOn{from{opacity:0}to{opacity:.7}}
+.seat-hint{font-size:13px;color:var(--muted);min-height:18px;text-align:center}
+.legend i.h{border:1.5px dashed var(--amber)}
+
+/* tiket kecil di penanda aturan saat kursi dipilih */
+.rule b.pass{position:relative;font-family:"JetBrains Mono",monospace;font-size:12.5px;font-weight:500;color:var(--text);background:var(--board-hi);padding:7px 14px 7px 16px;border-radius:8px;
+  -webkit-mask:radial-gradient(circle 5px at 0 50%,#0000 96%,#000) left/51% 100% no-repeat,radial-gradient(circle 5px at 100% 50%,#0000 96%,#000) right/51% 100% no-repeat;
+          mask:radial-gradient(circle 5px at 0 50%,#0000 96%,#000) left/51% 100% no-repeat,radial-gradient(circle 5px at 100% 50%,#0000 96%,#000) right/51% 100% no-repeat}
+@media (prefers-reduced-motion:no-preference){ .rule b.pass.fresh{animation:passIn 560ms var(--ease-out)} }
+@keyframes passIn{from{opacity:0;transform:translateX(18px) rotate(3deg)}to{opacity:1;transform:none}}
+@media (max-width:640px){ .chair{width:60px;height:64px} .chair .bk{height:34px} .chair .st{height:30px} .row{gap:8px} .floor{padding:20px 12px 28px} .rule b.pass{margin-left:0} }
 @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} *{transition-duration:1ms!important;animation-duration:1ms!important;animation-delay:0ms!important} }

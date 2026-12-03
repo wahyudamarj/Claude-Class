@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261203b">
+<link rel="stylesheet" href="styles.css?v=20261203c">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true"><div class="grid"></div><div class="orb"></div></div>
@@ -76,33 +76,68 @@
       <h2 data-i18n="price.h2">Harga</h2>
       <p class="lede" data-i18n="price.lede"></p>
     </div>
-    <div class="plans rv">
-      <article class="plan plan-main">
-        <div class="plan-top"><h3 data-i18n="semi.h">Semi-privat</h3><p class="plan-note" data-i18n="semi.note"></p></div>
-        <p class="price"><s id="p-semi-old" hidden></s><b id="p-semi">Rp150.000</b><span data-i18n="unit.personSession"></span></p>
-        <div class="seats-meter" aria-live="polite"><div class="ticks" id="ticks" aria-hidden="true"></div><p id="seats-text"></p></div>
-        <p class="plan-total" id="t-semi"></p>
-        <p class="plan-total trial-note"><span data-i18n="semi.trial"></span> <a class="link try-wa" href="#" target="_blank" rel="noopener"><span data-i18n="try.short">Chat WhatsApp</span> <span class="arr" aria-hidden="true">→</span></a></p>
-        <a class="link" href="#daftar" data-pick="semi"><span data-i18n="semi.link">Pilih kursi</span> <span class="arr" aria-hidden="true">→</span></a>
-      </article>
-      <div class="plan-side">
-        <article class="plan">
-          <div class="plan-top"><h3 data-i18n="priv.h">Privat</h3><p class="plan-note" data-i18n="priv.note"></p></div>
-          <p class="price"><b id="p-private">Rp500.000</b><span data-i18n="unit.session"></span></p>
-          <p class="plan-total" id="t-private"></p>
-          <a class="link" href="#daftar" data-pick="private"><span data-i18n="priv.link">Pilih jam</span> <span class="arr" aria-hidden="true">→</span></a>
+    <div class="tickets rv" id="tickets">
+      <div class="tk-wrap tk-main-wrap" style="--i:0">
+        <article class="ticket tk-main" data-tilt>
+          <div class="tk-body">
+            <div class="plan-top"><h3 data-i18n="semi.h">Semi-privat</h3><p class="plan-note" data-i18n="semi.note"></p></div>
+            <p class="tk-facts" data-i18n="tk.semi"></p>
+            <div class="seats-meter" aria-live="polite"><div class="ticks" id="ticks" aria-hidden="true"></div><p id="seats-text"></p></div>
+            <p class="plan-total" id="t-semi"></p>
+            <p class="plan-total trial-note"><span data-i18n="semi.trial"></span> <a class="link try-wa" href="#" target="_blank" rel="noopener"><span data-i18n="try.short">Chat WhatsApp</span> <span class="arr" aria-hidden="true">→</span></a></p>
+          </div>
+          <div class="tk-stub">
+            <p class="tk-lbl" data-i18n="unit.personSession"></p>
+            <p class="tk-price"><s id="p-semi-old" hidden></s><b id="p-semi">Rp150.000</b></p>
+            <a class="btn" href="#daftar" data-pick="semi"><span data-i18n="semi.link">Pilih kursi</span> <span class="arr" aria-hidden="true">→</span></a>
+          </div>
         </article>
-        <article class="plan">
-          <div class="plan-top"><h3 data-i18n="custom.h">Custom</h3><p class="plan-note" data-i18n="custom.note"></p></div>
-          <p class="price"><b id="p-custom">Rp750rb-1jt</b><span data-i18n="unit.meeting"></span></p>
-          <p class="plan-total" data-i18n="custom.p"></p>
-          <a class="link" href="#daftar" data-pick="custom"><span data-i18n="custom.link">Ajukan sesi</span> <span class="arr" aria-hidden="true">→</span></a>
-        </article>
-        <article class="plan">
-          <div class="plan-top"><h3 data-i18n="off.h">Offline</h3><p class="plan-note" data-i18n="off.note"></p></div>
-          <p class="plan-total" data-i18n="off.p"></p>
-          <p class="contact-links"><a class="link" id="wa-offline" href="#" target="_blank" rel="noopener"><span data-i18n="off.wa">Chat WhatsApp</span> <span class="arr" aria-hidden="true">→</span></a><a class="link" id="mail-offline" href="#"><span data-i18n="off.mail">Kirim email</span> <span class="arr" aria-hidden="true">→</span></a></p>
-        </article>
+      </div>
+      <div class="tk-row">
+        <div class="tk-wrap" style="--i:1">
+          <article class="ticket tk-v" data-tilt>
+            <div class="tk-body">
+              <div class="plan-top"><h3 data-i18n="priv.h">Privat</h3></div>
+              <p class="plan-note" data-i18n="priv.note"></p>
+              <p class="tk-facts" data-i18n="tk.priv"></p>
+              <p class="plan-total" id="t-private"></p>
+            </div>
+            <div class="tk-stub">
+              <p class="tk-lbl" data-i18n="unit.session"></p>
+              <p class="tk-price"><b id="p-private">Rp500.000</b></p>
+              <a class="link" href="#daftar" data-pick="private"><span data-i18n="priv.link">Pilih jam</span> <span class="arr" aria-hidden="true">→</span></a>
+            </div>
+          </article>
+        </div>
+        <div class="tk-wrap" style="--i:2">
+          <article class="ticket tk-v" data-tilt>
+            <div class="tk-body">
+              <div class="plan-top"><h3 data-i18n="custom.h">Custom</h3></div>
+              <p class="plan-note" data-i18n="custom.note"></p>
+              <p class="tk-facts" data-i18n="tk.custom"></p>
+              <p class="plan-total" data-i18n="custom.p"></p>
+            </div>
+            <div class="tk-stub">
+              <p class="tk-lbl" data-i18n="unit.meeting"></p>
+              <p class="tk-price"><b id="p-custom">Rp750rb-1jt</b></p>
+              <a class="link" href="#daftar" data-pick="custom"><span data-i18n="custom.link">Ajukan sesi</span> <span class="arr" aria-hidden="true">→</span></a>
+            </div>
+          </article>
+        </div>
+        <div class="tk-wrap" style="--i:3">
+          <article class="ticket tk-v" data-tilt>
+            <div class="tk-body">
+              <div class="plan-top"><h3 data-i18n="off.h">Offline</h3></div>
+              <p class="plan-note" data-i18n="off.note"></p>
+              <p class="tk-facts" data-i18n="tk.off"></p>
+              <p class="plan-total" data-i18n="off.p"></p>
+            </div>
+            <div class="tk-stub">
+              <p class="tk-lbl" data-i18n="off.price"></p>
+              <p class="contact-links"><a class="link" id="wa-offline" href="#" target="_blank" rel="noopener"><span data-i18n="off.wa">Chat WhatsApp</span> <span class="arr" aria-hidden="true">→</span></a><a class="link" id="mail-offline" href="#"><span data-i18n="off.mail">Kirim email</span> <span class="arr" aria-hidden="true">→</span></a></p>
+            </div>
+          </article>
+        </div>
       </div>
     </div>
   </section>
@@ -205,9 +240,9 @@
   <p class="end-small"><a id="wa-foot" href="#" target="_blank" rel="noopener">WhatsApp</a><a id="mail-foot" href="mailto:skillactiv@gmail.com">skillactiv@gmail.com</a><span data-i18n="end.tag"></span></p>
 </footer>
 
-<script src="config.js?v=20261203b"></script>
-<script src="i18n.js?v=20261203b"></script>
-<script src="app.js?v=20261203b"></script>
-<script type="module" src="hero3d.js?v=20261203b"></script>
+<script src="config.js?v=20261203c"></script>
+<script src="i18n.js?v=20261203c"></script>
+<script src="app.js?v=20261203c"></script>
+<script type="module" src="hero3d.js?v=20261203c"></script>
 </body>
 </html>
