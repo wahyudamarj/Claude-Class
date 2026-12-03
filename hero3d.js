@@ -72,7 +72,7 @@ async function init() {
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.position.z = w / h < 0.9 ? 11.5 : 9.2; // layar sempit: mundurkan kamera supaya rantai muat
+    camera.position.z = w / h < 0.9 ? 12 : 10.2; // layar sempit: mundurkan kamera supaya rantai muat
     camera.updateProjectionMatrix();
   };
   new ResizeObserver(() => { size(); if (!running) render(); }).observe(canvas);
