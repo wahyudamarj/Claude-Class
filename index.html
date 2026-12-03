@@ -49,7 +49,10 @@
     <div class="hero-copy">
       <h1 data-i18n="hero.h1">Dari nol sampai lancar pakai Claude, cukup <em>4 pertemuan.</em></h1>
       <p class="sub" data-i18n="hero.sub">Kelas kecil maksimal 4 orang, atau privat. Harinya kamu pilih sendiri tiap minggu, menyesuaikan kesibukanmu.</p>
-      <a class="btn" href="#daftar"><span data-i18n="hero.cta">Pilih jadwal</span> <span class="arr" aria-hidden="true">→</span></a>
+      <div class="hero-cta">
+        <a class="btn" href="#daftar"><span data-i18n="hero.cta">Pilih jadwal</span> <span class="arr" aria-hidden="true">→</span></a>
+        <a class="link try-wa" id="try-wa" href="#" target="_blank" rel="noopener"><span data-i18n="try.cta">Cobain 1 sesi dulu? Chat WhatsApp</span> <span class="arr" aria-hidden="true">→</span></a>
+      </div>
     </div>
     <div class="hero-art" aria-hidden="true"><canvas id="art"></canvas><div class="art-shadow"></div></div>
   </section>
@@ -79,7 +82,7 @@
         <p class="price"><s id="p-semi-old" hidden></s><b id="p-semi">Rp150.000</b><span data-i18n="unit.personSession"></span></p>
         <div class="seats-meter" aria-live="polite"><div class="ticks" id="ticks" aria-hidden="true"></div><p id="seats-text"></p></div>
         <p class="plan-total" id="t-semi"></p>
-        <p class="plan-total trial-note" data-i18n="semi.trial"></p>
+        <p class="plan-total trial-note"><span data-i18n="semi.trial"></span> <a class="link try-wa" href="#" target="_blank" rel="noopener"><span data-i18n="try.short">Chat WhatsApp</span> <span class="arr" aria-hidden="true">→</span></a></p>
         <a class="link" href="#daftar" data-pick="semi"><span data-i18n="semi.link">Pilih kursi</span> <span class="arr" aria-hidden="true">→</span></a>
       </article>
       <div class="plan-side">
@@ -119,10 +122,9 @@
         <div class="choose">
           <div class="field">
             <span class="lbl" id="lbl-pkg" data-i18n="lbl.pkg">Paket</span>
-            <div class="seg" role="radiogroup" aria-labelledby="lbl-pkg" style="--n:4">
+            <div class="seg" role="radiogroup" aria-labelledby="lbl-pkg">
               <i aria-hidden="true"></i>
               <label><input type="radio" name="package" value="semi" checked><span data-i18n="pkg.semi">Semi-privat</span></label>
-              <label><input type="radio" name="package" value="trial"><span data-i18n="pkg.trial">Sesi coba</span></label>
               <label><input type="radio" name="package" value="private"><span data-i18n="pkg.private">Privat</span></label>
               <label><input type="radio" name="package" value="custom"><span data-i18n="pkg.custom">Custom</span></label>
             </div>

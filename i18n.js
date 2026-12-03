@@ -6,7 +6,8 @@ window.I18N = {
     "theme.toDark": "Ganti ke mode gelap", "theme.toLight": "Ganti ke mode terang", "lang.label": "Bahasa",
 
     "hero.h1": "Dari nol sampai lancar pakai Claude, cukup <em>4 pertemuan.</em>",
-    "hero.sub": "Kelas kecil maksimal 4 orang, atau privat. Masih ragu? Ikut satu sesi coba dulu.",
+    "hero.sub": "Kelas kecil maksimal 4 orang, atau privat. Masih ragu? Cobain satu sesi dulu.",
+    "try.cta": "Cobain 1 sesi dulu? Chat WhatsApp", "try.short": "Chat WhatsApp", "wa.try": "Halo Skillactiv, saya mau cobain 1 sesi Kelas Claude dulu. Level: ... Bisanya hari/jam: ...",
     "hero.cta": "Pilih jadwal",
 
     "cur.h2": "Tiga level, tiap level 4 pertemuan.",
@@ -42,7 +43,7 @@ window.I18N = {
     "a.s4.h": "Agent", "a.s4.p": "Agent SDK dan Managed Agents, evaluasi, keamanan (prompt injection dan izin), sampai rencana rilis.", "a.s4.do": "Praktik: agent kecil untuk kasusmu.",
 
     "price.h2": "Harga", "price.lede": "Semi-privat dan privat dibayar di depan untuk 4 pertemuan.",
-    "semi.h": "Semi-privat", "semi.note": "Maksimal 4 orang per batch", "semi.trial": "Penasaran dulu? Ikut <b>sesi coba</b> (Sesi 1) Rp250.000. Kalau lanjut, biayanya dihitung sebagai bagian paket.", "unit.personSession": "/ orang / sesi", "semi.link": "Pilih kursi",
+    "semi.h": "Semi-privat", "semi.note": "Maksimal 4 orang per batch", "semi.trial": "Mau cobain 1 sesi dulu sebelum ambil paket? Bisa, detailnya kita obrolin di WhatsApp.", "unit.personSession": "/ orang / sesi", "semi.link": "Pilih kursi",
     "early.unknown": "Harga early-bird untuk {q} pendaftar pertama.",
     "early.left": "Sisa <b>{left} dari {q}</b> kursi harga early-bird. Setelah habis, harga kembali ke {normal}.",
     "early.gone": "Kuota early-bird sudah habis.",
@@ -131,6 +132,7 @@ window.I18N = {
 
     "hero.h1": "From zero to fluent with Claude, in just <em>4 sessions.</em>",
     "hero.sub": "Small groups of up to 4, or one-on-one. Not sure yet? Try one session first.",
+    "try.cta": "Try 1 session first? Chat on WhatsApp", "try.short": "Chat on WhatsApp", "wa.try": "Hi Skillactiv, I'd like to try one session of the Claude class first. Level: ... Days/times that work: ...",
     "hero.cta": "Book a seat",
 
     "cur.h2": "Three levels, four sessions each.",
@@ -166,7 +168,7 @@ window.I18N = {
     "a.s4.h": "Agents", "a.s4.p": "The Agent SDK and Managed Agents, evaluation, security (prompt injection and permissions), and a release plan.", "a.s4.do": "Practice: a small agent for your use case.",
 
     "price.h2": "Pricing", "price.lede": "Small group and private are paid upfront for all 4 sessions.",
-    "semi.h": "Small group", "semi.note": "Up to 4 people per batch", "semi.trial": "Curious first? Join a <b>trial</b> (Session 1) for Rp250.000. If you continue, it counts toward the package.", "unit.personSession": "/ person / session", "semi.link": "Pick a seat",
+    "semi.h": "Small group", "semi.note": "Up to 4 people per batch", "semi.trial": "Want to try one session before taking the package? Sure, let's sort out the details on WhatsApp.", "unit.personSession": "/ person / session", "semi.link": "Pick a seat",
     "early.unknown": "Early-bird price for the first {q} people.",
     "early.left": "<b>{left} of {q}</b> early-bird spots left. After that, it's {normal}.",
     "early.gone": "Early-bird spots are gone.",

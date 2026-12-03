@@ -89,6 +89,7 @@
   function paintContacts() {
     const wf = $("#wa-foot"), wo = $("#wa-offline");
     if (waLink()) { wf.href = waLink(t("wa.general")); wo.href = waLink(t("wa.offline")); } else { wf.hidden = true; wo.hidden = true; }
+    $$(".try-wa").forEach((el) => { if (waLink()) el.href = waLink(t("wa.try")); else el.hidden = true; });
     const email = C.EMAIL || "skillactiv@gmail.com";
     $("#mail-foot").href = "mailto:" + email; $("#mail-foot").textContent = email;
     $("#mail-offline").href = "mailto:" + email + "?subject=" + encodeURIComponent(t("mail.offline"));

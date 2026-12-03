@@ -502,4 +502,7 @@ input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:#C4553C}
 .m-block .btn{justify-self:start}
 @media (hover:hover) and (pointer:fine){ .bt-head:hover{background:var(--tint)} .m-opt:hover{border-color:var(--accent);background:var(--tint)} }
 @media (max-width:640px){ .seg[style*="--n:4"] label span{font-size:13px;padding:10px 2px} .bt-head{padding:14px} .bt-body{padding:6px 14px 16px} }
+.hero-cta{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.try-wa{font-size:16px}
+.trial-note .try-wa{display:inline-flex;font-size:15px;padding:0}
 @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} *{transition-duration:1ms!important;animation-duration:1ms!important;animation-delay:0ms!important} }
